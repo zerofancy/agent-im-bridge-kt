@@ -22,6 +22,25 @@ TRAEX_LIVE_TEST=1 ./gradlew test --tests top.ntutn.agent.bridge.backend.TraexLiv
 
 默认离线测试对所有后端运行同一套协议约束，并覆盖配置默认值与持久化、v1/v2 → v3 迁移、跨后端目录隔离、提前停止重试和超长 JSON 行。仅通过本机测试不能替代飞书收发验收。
 
+## Doubao ACP
+
+默认测试覆盖共享连接、会话复用、空闲轮换、原生取消、旧数字 ID 映射、历史回放隔离、思考与正文分离、COT 文本及 Bridge 存储隔离检查。
+
+```bash
+./gradlew :test --tests '*DoubaoAcp*Test' --tests '*CotEventsTest'
+```
+
+真实 CLI 验证需显式使用本机已登录账号，且不连接飞书机器人：
+
+```bash
+DOUBAO_ACP_LIVE_TEST=1 ./gradlew :test --tests '*DoubaoAcpLiveTest'
+```
+
+默认从 PATH 查找 `doubao`；可通过 `DOUBAO_BINARY` 指定可执行文件绝对路径或 PATH 中的其他名称。
+ChatService 的 `/new` 顺序、降级、排空及唯一初始化轮次由 `DoubaoAcpSessionControlTest` 验证，不再依赖 PTY 或 BSD script。
+
+该验证创建临时会话，检查跨进程恢复与结构化工具事件，工具仅执行 printf，不写文件或联网；不纳入默认离线测试。思考事件是否出现取决于模型，不能以短回复未出现思考事件判断协议不支持。
+
 ## DeepSeek Harness
 
 默认 `./gradlew test installDist` 包含假 ACP 后端、配置与会话、部署向导，以及 Node 策略插件的离线测试。构建分发需要 Node 24.9+ 和 npm；固定 `0.2.2-rc.1` 的依赖首次准备需要访问 npm 源，之后按锁文件和完整性清单复用构建缓存。

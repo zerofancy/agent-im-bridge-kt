@@ -59,7 +59,7 @@ internal fun ChatService.prepareControl(work: Work, command: BridgeCommand): sus
                 } else {
                     send(
                         route,
-                        "当前目录：${sessions.workspace(sessionKey(route.chatId, route.topicId))}"
+                        "当前目录：${sessions.workspace(sessionKey(route.chatId, route.topicId))}",
                     )
                 }
             }
@@ -195,9 +195,7 @@ internal fun ChatService.prepareControl(work: Work, command: BridgeCommand): sus
             } else if (incomingCount.get() > 0) {
                 reply("正在准备接收到的消息，请稍后再切换目录。")
             } else if (
-                slot in running ||
-                    slot in switching ||
-                    queue.any { it.route.scopeId == slot }
+                slot in running || slot in switching || queue.any { it.route.scopeId == slot }
             ) {
                 reply("当前话题忙碌，请等待空闲，或先 /stop 停止任务后再切换目录。")
             } else {
@@ -322,6 +320,7 @@ private fun ChatService.prepareSessionControl(
                 },
                 cancelled = { work.handle.stopRequested || shutdownRequested() },
                 onProgress = { value -> presentation?.progress(value) },
+                onRunEvent = { event -> presentation?.event(event) },
                 isCancelled = { work.handle.stopRequested || shutdownRequested() },
                 onBootstrapAnswer = { answer -> bootstrapAnswer = answer },
                 onSwitchStarting = {
@@ -344,7 +343,8 @@ private fun ChatService.prepareSessionControl(
                                 initial != null &&
                                 initial in queue &&
                                 !work.handle.stopRequested &&
-                                (runner as? AgentSessionController)?.sessionBootstrapExecutesTurn != true
+                                (runner as? AgentSessionController)?.sessionBootstrapExecutesTurn !=
+                                    true
                         ) {
                             initial.ready = true
                         } else if (initial != null) {
@@ -358,8 +358,7 @@ private fun ChatService.prepareSessionControl(
             )
             val confirmation = switchConfirmation
             if (presentation != null) {
-                val combined =
-                    listOfNotNull(bootstrapAnswer, confirmation).joinToString("\n\n")
+                val combined = listOfNotNull(bootstrapAnswer, confirmation).joinToString("\n\n")
                 if (combined.isNotBlank()) {
                     val delivery = presentation.finishDelivery(combined)
                     if (delivery == CardDelivery.FALLBACK_REQUIRED) {
@@ -378,6 +377,19 @@ private fun ChatService.prepareSessionControl(
             }
         } finally {
             withContext(NonCancellable) {
+                presentation?.backendFinished(
+                    if (bootstrapAnswer != null) {
+                        AgentResult.Success(bootstrapAnswer)
+                    } else {
+                        AgentResult.Failure(
+                            if (work.handle.stopRequested) {
+                                AgentResult.Kind.STOPPED
+                            } else {
+                                AgentResult.Kind.EXECUTION
+                            }
+                        )
+                    }
+                )
                 presentation?.close(
                     if (bootstrapAnswer != null || switchConfirmation != null) {
                         "回复已结束"

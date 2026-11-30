@@ -51,7 +51,7 @@ internal fun createFeishuReplies(
     }
 
 private fun effectiveFeishuProgressMode(config: BridgeConfig, backend: BackendSpec): String =
-    if (backend.id == BackendId.DOUBAO) {
+    if (backend.id == BackendId.DOUBAO && config.feishuProgressMode != "cot") {
         "cardkit-single"
     } else {
         config.feishuProgressMode
@@ -66,8 +66,7 @@ internal fun createFeishuCardReplies(
     progressMode: String,
     workspace: suspend (ReplyRoute) -> Path?,
 ): CardReplies {
-    org.slf4j.LoggerFactory.getLogger("top.ntutn.agent.bridge")
-        .info("飞书过程展示 mode={}", progressMode)
+    org.slf4j.LoggerFactory.getLogger("top.ntutn.agent.bridge").info("飞书过程展示 mode={}", progressMode)
     val limiter = CardRateLimiter()
     val resultApi =
         FeishuResultCardApi(

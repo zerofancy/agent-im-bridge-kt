@@ -12,6 +12,58 @@ class RuntimeEnvironmentTest {
     @TempDir lateinit var temp: Path
 
     @Test
+    fun `Doubao environments may share agent account while Bridge storage stays separate`() {
+        val prod = RuntimeEnvironment(temp, "prod", "version")
+        val dev = RuntimeEnvironment(temp, "dev", "version")
+        val prodWork = Files.createDirectory(temp.resolve("prod-work"))
+        val devWork = Files.createDirectory(temp.resolve("dev-work"))
+        val prodConfig =
+            BridgeConfig(
+                "cli_prod",
+                "secret",
+                "ou_owner",
+                "feishu",
+                SandboxMode.FULL_ACCESS.cliValue,
+                "doubao",
+            )
+        val devConfig =
+            BridgeConfig(
+                "cli_dev",
+                "secret",
+                "ou_owner",
+                "feishu",
+                SandboxMode.FULL_ACCESS.cliValue,
+                "doubao",
+            )
+        JsonFiles.write(
+            prod.directory.resolve("runtime.json"),
+            json("workspace" to prodWork.toString()),
+        )
+        JsonFiles.write(
+            dev.directory.resolve("runtime.json"),
+            json("workspace" to devWork.toString()),
+        )
+        JsonFiles.write(
+            prod.directory.resolve("config.json"),
+            json("appId" to "cli_prod", "backend" to "doubao"),
+        )
+        JsonFiles.write(
+            dev.directory.resolve("config.json"),
+            json("appId" to "cli_dev", "backend" to "doubao"),
+        )
+        prod.validate(prodConfig)
+        dev.validate(devConfig)
+        assertNotEquals(
+            prod.backend(BackendId.DOUBAO, prod.options()).runtimeRoot,
+            dev.backend(BackendId.DOUBAO, dev.options()).runtimeRoot,
+        )
+        assertNotEquals(
+            prod.backend(BackendId.DOUBAO, prod.options()).sessionRegistryRoot,
+            dev.backend(BackendId.DOUBAO, dev.options()).sessionRegistryRoot,
+        )
+    }
+
+    @Test
     fun `uncreated child of symlink resolves to actual directory`() {
         val real = Files.createDirectory(temp.resolve("real"))
         val link =

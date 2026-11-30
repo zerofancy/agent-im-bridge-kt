@@ -55,7 +55,14 @@ internal class ReplyDelivery(
                             "${backendName} 未返回有效答案，已保留会话。"
                         }
                         AgentResult.Kind.PROTOCOL -> {
-                            "${backendName} 会话请求或响应异常，未自动重跑。请查看 Bridge 日志中的错误码和诊断分类。"
+                            if (
+                                backendName == "Doubao" &&
+                                    result.diagnostic == "legacy_session_unmapped"
+                            ) {
+                                "旧 Doubao 会话未出现在 ACP 列表，无法自动恢复；旧绑定和历史已保留。请发送 /new 新建 ACP 上下文，再重发原请求。"
+                            } else {
+                                "${backendName} 会话请求或响应异常，未自动重跑。请查看 Bridge 日志中的错误码和诊断分类。"
+                            }
                         }
                         AgentResult.Kind.STORAGE -> {
                             "会话保存失败，当前聊天已暂停执行，请修复本机存储后重启。"

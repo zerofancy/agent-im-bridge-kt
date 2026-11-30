@@ -6,7 +6,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.selects.select
 import top.ntutn.agent.bridge.backend.AppServerAgentRunner
 import top.ntutn.agent.bridge.backend.DeepSeekHarnessRunner
-import top.ntutn.agent.bridge.backend.DoubaoCliRunner
+import top.ntutn.agent.bridge.backend.DoubaoAcpRunner
 import top.ntutn.agent.bridge.backend.OpenCodeRunner
 
 sealed class AgentResult {
@@ -124,7 +124,7 @@ fun createAgentRunner(
             OpenCodeRunner(backend, sandboxMode)
         }
         BackendId.DOUBAO -> {
-            DoubaoCliRunner(backend, sandboxMode)
+            DoubaoAcpRunner(backend, sandboxMode)
         }
         BackendId.DEEPSEEK -> {
             DeepSeekHarnessRunner(

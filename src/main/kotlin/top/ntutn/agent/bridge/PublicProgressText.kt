@@ -1,6 +1,6 @@
 package top.ntutn.agent.bridge
 
-internal fun publicProgressText(value: String): String =
+internal fun publicProgressText(value: String, maxChars: Int = 180): String =
     value
         .replace(Regex("(?i)authorization\\s*[:=]\\s*(?:bearer\\s+)?\\S+"), "[凭证已省略]")
         .replace(Regex("```[\\s\\S]*?(?:```|$)"), "[代码已省略]")
@@ -18,7 +18,7 @@ internal fun publicProgressText(value: String): String =
         .replace(Regex("(?:/Users/|/home/|[A-Za-z]:\\\\)[^\\s]+"), "[路径]")
         .replace(Regex("(?:sk-|cli_secret_)[A-Za-z0-9_-]+"), "[凭证已省略]")
         .let { safe ->
-            val summary = bounded(safe, 180)
+            val summary = bounded(safe, maxChars)
             if (summary.length < safe.length) {
                 "$summary…（已截断）"
             } else {

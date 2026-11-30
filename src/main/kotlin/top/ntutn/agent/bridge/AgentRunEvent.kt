@@ -8,6 +8,7 @@ data class AgentRunEvent(
     val threadId: String = "",
     val turnId: String = "",
     val toolName: String = "",
+    val thought: Boolean = false,
 ) {
     enum class Kind {
         START,
@@ -28,7 +29,14 @@ internal class RunEventTracker(private val emit: (AgentRunEvent) -> Unit) {
     private val starts = mutableSetOf<String>()
     private val ends = mutableSetOf<String>()
 
-    fun text(id: String, value: String, done: Boolean, thread: String, turn: String) {
+    fun text(
+        id: String,
+        value: String,
+        done: Boolean,
+        thread: String,
+        turn: String,
+        thought: Boolean = false,
+    ) {
         if (id !in texts && texts.size >= 512) {
             return
         }
@@ -41,6 +49,7 @@ internal class RunEventTracker(private val emit: (AgentRunEvent) -> Unit) {
                     value.substring(previous.length),
                     threadId = thread,
                     turnId = turn,
+                    thought = thought,
                 )
             )
         }

@@ -95,20 +95,25 @@ Codex 使用同一环境的 `codexHome`（默认 `backend/codex`）原生登录�
 
 ### Doubao
 
-Doubao CLI 当前按本机交互式 CLI 后端接入，不接飞书 COT，也不读取结构化工具事件。配置片段：
+Doubao 使用 `doubao acp serve` 的 ACP v1 stdio 接入。每个 Bridge 实例拥有一个常驻子进程，多聊天按现有 FIFO 和并发上限调度。需安装支持 ACP Native 接口的官方 CLI（已验证 2.38.4）并预先登录。
 
 ```json
 "backend": "doubao",
-"sandboxMode": "danger-full-access"
+"sandboxMode": "danger-full-access",
+"feishuProgressMode": "cot"
 ```
 
-Doubao 仅支持 `danger-full-access`；`read-only` 与 `workspace-write` 会拒绝启动，不会自动放宽。`runtime.json` 可设置 `doubaoBinary`，未显式配置时使用 PATH 中的 `doubao`。默认模型状态目录为当前环境的 `backend/doubao`；Bridge 会设置独立环境变量并关闭 CLI 自更新检查，不复用其他环境状态。
+Doubao 仅支持 `danger-full-access`；低权限配置会拒绝启动。`runtime.json` 可设置 `doubaoBinary`；默认使用 PATH 中的 `doubao`，关闭自更新检查。进程启动目录为环境内的 `backend/doubao-launch`，每个聊天目录通过 ACP new/load 的 cwd 独立传入。Bridge 会话登记、临时目录与 COT 恢复记录按环境隔离。
 
-Bridge 通过 CLI 子进程直接驱动 Doubao，会持续监听 stdout 和 stderr，并在飞书单卡中逐步刷新公开输出：CLI 的工具状态行放入“执行过程”折叠面板，模型正文单独显示。当前飞书下 Doubao 强制使用 CardKit 单卡模式：同一张卡片显示执行中的增量内容并在结束后收束，不走双卡结果消息，也不支持 `feishuProgressMode=cot`。其他后端维持各自原有展示方式。
+Native 登录、账号和 Agent 侧会话沿用 Doubao CLI 的现有状态，可以由 dev/prod 共用。隔离要求仅适用于 Bridge 层的机器人配置、会话绑定、工作目录选择、附件、临时文件、COT 恢复记录等存储；`doubaoHome` 是 Bridge 自身状态目录，不作为 Native 账号隔离配置。不需要登记 Native 状态归属或配置独立 OS 用户。
 
-Doubao CLI 启动、请求和响应异常会记录固定诊断分类，不输出外部错误正文。CLI 输出的会话 ID 会持久化到当前聊天会话；如本机升级 CLI 或更改认证，需要重启 Bridge 后重新发起请求。离线回归覆盖启动参数、会话发现和增量输出；真实可用性仍取决于本机 Doubao CLI 版本、登录状态和网络。
+`cot` 模式展示默认折叠的思考、公开说明与工具过程，最终答案独立结果卡交付。思考来自 ACP 的明确思考事件，独立累积、分片节流，不进入最终答案，日志与本地 COT 恢复记录不保存正文。显式 `cardkit` 配置保留单卡展示。模型和推理强度取会话实际报告的配置，恢复旧会话不覆盖为新会话默认值。
 
-Doubao 支持 `/new` 与 `/resume` 会话控制。CLI 没有“创建空会话”接口，会话 ID 只在真实 `-p` 任务开始时产生，因此 `/new` 会把其他后端首条消息使用的同一份初始提示词（`InitialSessionPrompt`，含飞书协作场景说明；带参数时拼接用户输入）作为创建会话的引导任务一次性执行，不再排队第二次模型调用；该引导任务本身是一次真实模型调用，没有自动超时，仅受 Bridge 关闭时的进程清理约束。`/resume` 只允许恢复 Bridge 已登记的会话：CLI 的 `--list` 是账号全局列表且不带工作目录信息，Bridge 在环境目录下的全局专用目录 `session-registry/doubao-sessions.json` 维护会话与工作目录的登记（派生数据，损坏时按空登记重建，不写入聊天工作目录或 CLI 模型状态目录），未登记的外部会话无法核实目录、不能安全导入；恢复前会校验纯数字会话 ID 与工作目录一致性。Bridge 还会周期性清理该登记：对应项目目录已不存在的会话记录会被移除。
+Doubao 支持 `/new`、`/resume`。空 ACP 会话在首次 prompt 前不可跨进程恢复，因此 `/new` 仍在同一会话中执行一次 `InitialSessionPrompt` 初始化，不额外排队第二轮，无模型自动超时。新会话使用 UUID；旧数字 ID 经目录列表核实后映射到 `conversation-<ID>`，对外保留旧 ID，映射不明时保留旧绑定并拒绝自动新建。仅允许当前聊天已登记的会话；CLI/TUI 可互续不代表允许导入外部活动不明的会话。
+
+共享进程保留已打开会话，后续直接 prompt；已加载会话达到 64 个后停止向旧进程提交新任务，等待在途操作结束，再轮换并按需 load 历史。并发创建可短暂超过该软阈值，额外数量受在途操作量约束。轮换期间的等待可由 stop 取消。没有单会话 close RPC，不会为了某个聊天停止共享进程。
+
+`/stop` 使用原生 session/cancel，等待原 prompt 可信终态；停止未确认或连接失效但进程仍存活时保持占槽，不自动重放。整体退出才按统一 5 秒清理预算回收自身进程树。认证或 CLI 版本变化需重启 Bridge；错误诊断只保留固定字段，不输出外部错误正文。设计及实测限制见 [ACP 接入调研](doubao-acp-research.md)。
 
 ### OpenCode
 

@@ -90,7 +90,15 @@ internal class CotEvents(private val requestId: String) {
                 output +=
                     cotEvent(
                         "TEXT_MESSAGE_CONTENT",
-                        json("messageId" to id, "delta" to cotSafeText(value.text)),
+                        json(
+                            "messageId" to id,
+                            "delta" to
+                                if (value.thought) {
+                                    publicProgressText(value.text, 700)
+                                } else {
+                                    cotSafeText(value.text)
+                                },
+                        ),
                     )
             }
             AgentRunEvent.Kind.TEXT_END -> {

@@ -27,8 +27,8 @@ interface AgentSessionController {
      * (Doubao) return `true` so the control layer does not queue a second initial turn.
      *
      * Delegating wrappers must forward both this property and [sessionControlTimeoutMs]; the
-     * control layer reads them from the runner, so a missing delegation silently falls back to
-     * the queued-second-turn behaviour or the generic 30s timeout.
+     * control layer reads them from the runner, so a missing delegation silently falls back to the
+     * queued-second-turn behaviour or the generic 30s timeout.
      */
     val sessionBootstrapExecutesTurn: Boolean
         get() = false
@@ -37,13 +37,13 @@ interface AgentSessionController {
 
     /**
      * Creates a session and, for backends whose creation requires a real turn, runs the given
-     * bootstrap prompt in that turn. A null prompt falls back to the backend's own default
-     * (the shared [InitialSessionPrompt.BASIC] for Doubao); backends with empty-session
-     * creation ignore the prompt.
+     * bootstrap prompt in that turn. A null prompt falls back to the backend's own default (the
+     * shared [InitialSessionPrompt.BASIC] for Doubao); backends with empty-session creation ignore
+     * the prompt.
      *
      * [onProgress] streams turn output for backends whose creation is itself a model turn;
-     * [isCancelled] cooperatively stops that turn (e.g. /stop); [onBootstrapAnswer] delivers
-     * the turn's final answer so the control layer can show the response instead of dropping it.
+     * [isCancelled] cooperatively stops that turn (e.g. /stop); [onBootstrapAnswer] delivers the
+     * turn's final answer so the control layer can show the response instead of dropping it.
      */
     suspend fun createSession(
         workspace: Path,
@@ -60,6 +60,19 @@ interface AgentSessionController {
         sessionId: String,
         workspace: Path,
         sandboxMode: SandboxMode,
+    ): SessionDescriptor
+}
+
+/** Opt-in avoids bypassing legacy overrides on controllers using Kotlin delegation. */
+interface AgentSessionEventController : AgentSessionController {
+    suspend fun createSessionWithEvents(
+        workspace: Path,
+        sandboxMode: SandboxMode,
+        bootstrapPrompt: String?,
+        onProgress: ((AgentProgress) -> Unit)?,
+        isCancelled: (() -> Boolean)?,
+        onBootstrapAnswer: (suspend (String) -> Unit)?,
+        onRunEvent: ((AgentRunEvent) -> Unit)?,
     ): SessionDescriptor
 }
 

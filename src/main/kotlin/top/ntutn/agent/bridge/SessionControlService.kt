@@ -31,6 +31,7 @@ internal class SessionControlService(
         onBootstrapAnswer: (suspend (String) -> Unit)? = null,
         onSwitchStarting: (suspend () -> Unit)? = null,
         onConfirmation: (suspend (String) -> Unit)? = null,
+        onRunEvent: (AgentRunEvent) -> Unit = {},
     ) {
         try {
             val chatId = input?.sessionChatId ?: route.chatId
@@ -52,6 +53,7 @@ internal class SessionControlService(
                     onProgress,
                     isCancelled,
                     onBootstrapAnswer,
+                    onRunEvent,
                     beforeCommit,
                 )
             activate(changed)
@@ -85,6 +87,7 @@ internal class SessionControlService(
         onProgress: (AgentProgress) -> Unit = {},
         isCancelled: () -> Boolean = { false },
         onBootstrapAnswer: (suspend (String) -> Unit)? = null,
+        onRunEvent: (AgentRunEvent) -> Unit = {},
         beforeCommit: suspend () -> Boolean,
     ): Boolean {
         val controller =
@@ -116,14 +119,26 @@ internal class SessionControlService(
                         null
                     }
                 backendCall(controller) {
-                    controller.createSession(
-                        workspace,
-                        sandboxMode,
-                        bootstrapPrompt,
-                        onProgress.takeIf { controller.sessionBootstrapExecutesTurn },
-                        isCancelled.takeIf { controller.sessionBootstrapExecutesTurn },
-                        onBootstrapAnswer.takeIf { controller.sessionBootstrapExecutesTurn },
-                    )
+                    if (controller is AgentSessionEventController) {
+                        controller.createSessionWithEvents(
+                            workspace,
+                            sandboxMode,
+                            bootstrapPrompt,
+                            onProgress,
+                            isCancelled,
+                            onBootstrapAnswer,
+                            onRunEvent,
+                        )
+                    } else {
+                        controller.createSession(
+                            workspace,
+                            sandboxMode,
+                            bootstrapPrompt,
+                            onProgress.takeIf { controller.sessionBootstrapExecutesTurn },
+                            isCancelled.takeIf { controller.sessionBootstrapExecutesTurn },
+                            onBootstrapAnswer.takeIf { controller.sessionBootstrapExecutesTurn },
+                        )
+                    }
                 }
             } else {
                 validateId(base, command.argument)

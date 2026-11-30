@@ -631,7 +631,7 @@ class Manager:
             if time.monotonic() > deadline: raise RuntimeError('旧实例未确认退出')
             time.sleep(.2)
 
-    def wait_ready(self, release, timeout=120, stable=10):
+    def wait_ready(self, release, timeout=600, stable=10):
         deadline = time.monotonic() + timeout
         since = None; boot = None
         while time.monotonic() < deadline:

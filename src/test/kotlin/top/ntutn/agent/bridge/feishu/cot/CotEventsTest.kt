@@ -5,6 +5,22 @@ import top.ntutn.agent.bridge.*
 
 class CotEventsTest {
     @Test
+    fun `thought content retains longer increments and uses distinct message identity`() {
+        val codec = CotEvents("request")
+        codec.accept(AgentRunEvent(AgentRunEvent.Kind.START))
+        val thought = "思考\n" + "分析步骤。".repeat(100)
+        val events =
+            codec.accept(
+                AgentRunEvent(AgentRunEvent.Kind.TEXT, "thought/id", thought, thought = true)
+            )
+        val content =
+            com.google.gson.JsonParser.parseString(events.last().string("content")).asJsonObject
+        assertEquals(thought, content.string("delta"))
+        val answer = codec.accept(AgentRunEvent(AgentRunEvent.Kind.TEXT, "message/id", "最终正文"))
+        assertNotEquals(events.first().string("content"), answer.first().string("content"))
+    }
+
+    @Test
     fun `tool name and safe command reach the COT wire format`() {
         val codec = CotEvents("request")
         codec.accept(AgentRunEvent(AgentRunEvent.Kind.START))

@@ -40,10 +40,19 @@ internal class CotProgressReporter(
         if (event.kind == AgentRunEvent.Kind.START) {
             latestStart.value = event
         }
+        if (event.thought && event.text.length > 700) {
+            event.text.chunked(700).forEach { offer(event.copy(text = it)) }
+            return
+        }
         val safe =
             event.copy(
                 itemId = cotKey(event.itemId),
-                text = cotSafeText(event.text),
+                text =
+                    if (event.thought) {
+                        publicProgressText(event.text, 700)
+                    } else {
+                        cotSafeText(event.text)
+                    },
                 threadId = bounded(event.threadId, 80),
                 turnId = bounded(event.turnId, 80),
                 toolName = publicToolName(event.toolName),
