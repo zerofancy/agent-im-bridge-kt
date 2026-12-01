@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>远程设备登录与续期协议</title>
+  <style>body{max-width:920px;margin:40px auto;padding:0 20px;font:16px/1.7 system-ui;color:#24332e}pre{padding:16px;background:#f0f4f2;overflow:auto}code{font-family:monospace}table{border-collapse:collapse}td,th{border:1px solid #ccc;padding:8px;text-align:left}</style>
+</head>
+<body>
+<h1>远程设备登录与续期协议</h1>
+<p>服务端扩展，兼容原有远程登录 API。新版 Android 默认启用设备登录并保存、恢复凭据；仅升级服务端不会让旧客户端自动保持登录。</p>
+<h2>生命周期</h2>
+<ul>
+  <li>用户名、密码及 TOTP 验证不变。登录时显式传入布尔值 <code>rememberDevice: true</code> 才签发设备凭据；缺省或 false 保持原来的内存会话。</li>
+  <li>访问 Token 有效期 8 小时；刷新 Token 连续 30 天未成功续期则到期。每次新的成功续期从服务端当前时间重新计算期限；重复请求不延长期限。无后台续期或永久 Token。</li>
+  <li>设备登录的访问 Token 摘要及刷新状态持久化在当前环境的 <code>remote-devices.json</code>，服务重启后仍有效。旧式登录的会话重启失效。设备记录最多 100 条，到期记录在下次状态提交时清理。</li>
+  <li>文件为私有权限，原子替换；只保存令牌摘要，不保存密码、访问 Token 或刷新 Token 明文。绑定环境目录、用户名和密码/TOTP 配置，凭据配置变更后重启会永久清空旧设备记录。变更监听端口不改变凭据绑定。</li>
+  <li>配置仅启动时读取。使用 <code>bridgectl remote setup/disable</code> 前须停止对应环境；disable 清除当前环境的设备凭据。手动编辑配置不提供热更新。</li>
+  <li>损坏、超限或权限不正确的设备文件导致认证初始化失败，不静默覆盖。不要将此文件、认证配置或令牌纳入发布快照与日志。</li>
+</ul>
+<h2>登录</h2>
+<pre>POST /api/v1/auth/login
+Content-Type: application/json
+
+{"username":"账号","password":"密码","totp":"六位验证码","rememberDevice":true}</pre>
+<p>成功返回 200，保留原字段并新增设备凭据字段。以下仅为结构示例：</p>
+<pre>{
+  "environment": "dev",
+  "token": "访问 Token",
+  "expiresAt": "UTC ISO-8601 时间",
+  "deviceId": "服务端生成的 UUID",
+  "refreshToken": "刷新 Token",
+  "refreshExpiresAt": "UTC ISO-8601 时间"
+}</pre>
+<p>未启用 rememberDevice 的响应不包含新增字段。登录的 TOTP 消费先落盘，然后提交设备记录，再返回凭据。若设备落盘失败返回 503，不签发凭据；该验证码可能已经消费，需要下一时间步的验证码，不回滚防重放记录。</p>
+<h2>续期与响应丢失恢复</h2>
+<pre>POST /api/v1/auth/refresh
+Content-Type: application/json
+
+{"refreshToken":"当前刷新 Token","requestId":"小写标准 UUID"}</pre>
+<p>不要求仍有效的访问 Token。请求体为唯一传递刷新凭据的位置，禁止查询参数；响应同设备登录。每个逻辑续期使用独立 UUID，客户端须在发送前持久化旧刷新 Token 和 requestId，并将响应中的新凭据原子保存后清除待恢复请求。</p>
+<ul>
+  <li>一次成功续期同时替换访问和刷新 Token，关闭旧访问 Token 的 SSE；客户端使用新访问 Token 重连，不自动重发结果不明的聊天写入。</li>
+  <li>并发的相同旧 Token + 相同 requestId 只产生一个结果。响应丢失、客户端重启或服务端重启后，使用相同组合可恢复相同响应及原到期时间。</li>
+  <li>新令牌由旧刷新秘密与 requestId 经用途隔离的 HMAC-SHA256 派生；持久化只记录新/旧摘要与最近一次 requestId，无需将恢复响应明文落盘。</li>
+  <li>旧 Token 配不同 requestId 返回 409；当前 Token 再用最近一次 requestId 也返回 409。冲突不自动撤销设备。客户端不得随机换 UUID 绕过结果不明的续期。</li>
+  <li>仅保留最近一代恢复信息。使用新 Token 进行下一次续期后，更早的 Token 无效。设备到期或撤销后所有恢复请求失效。</li>
+  <li>恢复响应中的访问 Token 可能已经过期；先保存返回的刷新 Token，再以新的 requestId 发起下一次续期。不要循环重放同一个已完成请求。</li>
+  <li>续期独立限流：每来源 10 次/分钟、突发 3 次，全局 120 次/分钟、突发 20 次。429 返回 Retry-After，重试保持原组合。</li>
+</ul>
+<h2>查询与撤销</h2>
+<p><code>GET /api/v1/auth/session</code> 继续只查询当前访问会话，不延长期限。刷新 Token 不能用于此接口或聊天 API。</p>
+<p><code>POST /api/v1/auth/logout</code> 携带访问 Token：旧式登录仅撤销当前会话；设备登录撤销整台设备及刷新凭据，关闭其 SSE，不影响其他设备。</p>
+<pre>POST /api/v1/auth/revoke
+Content-Type: application/json
+
+{"refreshToken":"刷新 Token"}</pre>
+<p>用于访问 Token 已过期时退出，接受当前刷新 Token 或最近一代旧 Token（处理续期结果不明时的退出）。成功 204，已撤销/无效/过期 401。撤销落盘失败返回 503，原凭据保持有效，不宣称退出成功。网络失败时客户端可以本机退出，但应说明服务器撤销未确认。</p>
+<h2>错误处理与客户端约束</h2>
+<table>
+<tr><th>状态</th><th>含义</th><th>处理</th></tr>
+<tr><td>400</td><td>参数、类型、重复键、未知字段或查询参数错误</td><td>修正客户端请求</td></tr>
+<tr><td>401</td><td>当前访问 Token 或刷新凭据无效</td><td>访问接口 401 先续期；刷新接口 401 才清除设备登录</td></tr>
+<tr><td>409 refresh_conflict</td><td>旧凭据或请求编号冲突</td><td>恢复已保存的待处理请求/最新凭据，禁止盲目换编号</td></tr>
+<tr><td>429</td><td>限流</td><td>按 Retry-After 等待，保留凭据和原请求</td></tr>
+<tr><td>503 / 网络中断</td><td>未激活、暂不可用或持久化失败</td><td>保留凭据，稍后用原请求恢复</td></tr>
+</table>
+<p>认证响应均 no-store；HTTP 请求体限制 8 KiB。对外继续由 HTTPS 代理接入，禁止记录认证正文与授权头。并发请求由客户端合并续期，凭据按服务 origin/环境隔离。新版 Android 的实现行为如下。</p>
+<h2>Android 客户端</h2>
+<ul>
+  <li>首次登录仍需用户名、密码和 TOTP。成功后只保留设备 Token，不保存密码或验证码。当前登录的 HTTPS origin、环境、设备编号、期限及待恢复请求一起加密保存。</li>
+  <li>使用 Android Keystore 的 AES-256-GCM 密钥和私有 noBackupFilesDir 中的 AtomicFile，凭据不进入备份、SharedPreferences 或日志。应用重启先恢复本机登录；离线或服务暂不可用保留凭据和聊天待确认记录。</li>
+  <li>前台每分钟检查访问期限，距到期一分钟内续期；每次聊天请求前也检查，访问接口 401 合并续期。只自动重试读取，不自动重发聊天写入。后台不运行定时续期，回前台重新检查。</li>
+  <li>续期前原子保存 requestId；收到新凭据后原子替换。取消、进程被杀或响应丢失后沿用同一编号。429 遵守 Retry-After；409、网络及磁盘错误保留状态，只有刷新 401 才清除失效设备登录。</li>
+  <li>退出先原子写入本机注销标记，再调用服务端 revoke；断网时明确提示服务器撤销未确认。本机清除失败不宣称退出成功。凭据无法解密时提供重试与明确清除入口。</li>
+  <li>当前客户端保存一个登录，origin 和环境随加密记录绑定。更换服务器须先退出；同一地址返回不同环境时拒绝更新凭据。版本更新保留私有数据，卸载或清除应用数据后需要重新登录。</li>
+</ul>
+<p>平台接口参考：<a href="https://developer.android.com/privacy-and-security/keystore">Android Keystore</a>、<a href="https://developer.android.com/reference/android/util/AtomicFile">AtomicFile</a>。</p>
+<p>自动测试覆盖：旧登录兼容、私有持久化、重启恢复、滑动期限、同请求并发与冲突、恢复重放、撤销隔离及 SSE 关闭、环境/配置绑定、损坏文件和写盘失败。</p>
+</body>
+</html>

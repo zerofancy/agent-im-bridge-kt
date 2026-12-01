@@ -291,7 +291,7 @@ private fun SessionDialog(
                 AppUpdateButton()
                 Text(auth.address)
                 Text("环境 ${session.environment}")
-                Text("会话到期 $expires")
+                Text("访问凭据到期 $expires（自动续期）")
                 auth.message?.let { Text(it) }
                 if (auth.busy) {
                     LinearProgressIndicator(Modifier.fillMaxWidth())

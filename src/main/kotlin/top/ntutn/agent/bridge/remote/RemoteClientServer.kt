@@ -1,15 +1,10 @@
 package top.ntutn.agent.bridge.remote
 
-import com.google.gson.Strictness
-import com.google.gson.stream.JsonReader
-import com.google.gson.stream.JsonToken
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import java.io.IOException
 import java.net.BindException
 import java.net.InetSocketAddress
-import java.nio.ByteBuffer
-import java.nio.charset.CharacterCodingException
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.*
@@ -72,6 +67,21 @@ internal class RemoteClientServer(
         exchange.responseHeaders.set("Cache-Control", "no-store")
         exchange.responseHeaders.set("X-Content-Type-Options", "nosniff")
         val route = exchange.requestMethod to exchange.requestURI.rawPath
+        if (
+            exchange.requestURI.rawPath.startsWith("/api/v1/auth/") &&
+                exchange.requestURI.rawQuery != null
+        ) {
+            error(exchange, 400, "invalid_request")
+            return
+        }
+        if (route in setOf("POST" to "/api/v1/auth/refresh", "POST" to "/api/v1/auth/revoke")) {
+            if (!active.get()) {
+                error(exchange, 503, "unavailable")
+            } else {
+                deviceRequest(exchange, route.second.endsWith("/refresh"))
+            }
+            return
+        }
         if (route == ("POST" to "/api/v1/auth/login")) {
             if (!active.get()) {
                 error(exchange, 503, "unavailable")
@@ -107,7 +117,14 @@ internal class RemoteClientServer(
                 sendSession(exchange, session.expiresAt)
             }
             "POST" to "/api/v1/auth/logout" -> {
-                if (auth.logout(token)) {
+                val revoked =
+                    try {
+                        auth.logout(token)
+                    } catch (_: IOException) {
+                        error(exchange, 503, "unavailable")
+                        return
+                    }
+                if (revoked) {
                     exchange.sendResponseHeaders(204, -1)
                 } else {
                     unauthorized(exchange)
@@ -128,20 +145,84 @@ internal class RemoteClientServer(
             error(exchange, 400, "invalid_request")
             return
         }
-        when (
-            val result =
-                auth.login(
-                    exchange.remoteAddress.address.hostAddress,
-                    credentials.username,
-                    credentials.password,
-                    credentials.totp,
-                )
+        sendLoginResult(
+            exchange,
+            auth.login(
+                exchange.remoteAddress.address.hostAddress,
+                credentials.username,
+                credentials.password,
+                credentials.totp,
+                credentials.rememberDevice,
+            ),
+        )
+    }
+
+    private suspend fun deviceRequest(exchange: HttpExchange, refresh: Boolean) {
+        val fields =
+            authBody(
+                exchange,
+                if (refresh) {
+                    setOf("refreshToken", "requestId")
+                } else {
+                    setOf("refreshToken")
+                },
+            )
+        val token = fields?.get("refreshToken")
+        val requestId = fields?.get("requestId")
+        if (
+            token == null ||
+                RemoteTokens.digest(token) == null ||
+                (refresh && (requestId == null || !RemoteTokens.requestPattern.matches(requestId)))
         ) {
+            error(exchange, 400, "invalid_request")
+            return
+        }
+        if (refresh) {
+            sendLoginResult(
+                exchange,
+                auth.refresh(
+                    exchange.remoteAddress.address.hostAddress,
+                    token,
+                    checkNotNull(requestId),
+                ),
+            )
+        } else {
+            try {
+                if (auth.revokeDevice(token)) {
+                    exchange.sendResponseHeaders(204, -1)
+                } else {
+                    unauthorized(exchange)
+                }
+            } catch (_: IOException) {
+                error(exchange, 503, "unavailable")
+            }
+        }
+    }
+
+    private fun sendLoginResult(exchange: HttpExchange, result: RemoteLogin) {
+        when (result) {
             is RemoteLogin.Success -> {
-                sendSession(exchange, result.expiresAt, result.token)
+                val body =
+                    json(
+                        "environment" to environment,
+                        "token" to result.token,
+                        "expiresAt" to Instant.ofEpochMilli(result.expiresAt).toString(),
+                    )
+                if (result.refreshToken != null) {
+                    body.addProperty("refreshToken", result.refreshToken)
+                    body.addProperty(
+                        "refreshExpiresAt",
+                        Instant.ofEpochMilli(checkNotNull(result.refreshExpiresAt)).toString(),
+                    )
+                    body.addProperty("deviceId", result.deviceId)
+                }
+                sendJson(exchange, 200, body.toString())
             }
             RemoteLogin.Invalid -> {
                 unauthorized(exchange)
+            }
+            RemoteLogin.Conflict -> {
+                error(exchange, 409, "refresh_conflict")
             }
             is RemoteLogin.Limited -> {
                 exchange.responseHeaders.set("Retry-After", result.retryAfterSeconds.toString())
@@ -227,62 +308,5 @@ internal class RemoteClientServer(
                 "POST" to "/desktop/conversations",
                 "POST" to "/desktop/messages",
             )
-    }
-}
-
-private class LoginCredentials(val username: String, val password: String, val totp: String)
-
-private suspend fun loginBody(exchange: HttpExchange): LoginCredentials? {
-    val mediaType = exchange.requestHeaders["Content-Type"]?.singleOrNull()?.substringBefore(';')
-    if (mediaType?.trim()?.equals("application/json", ignoreCase = true) != true) {
-        return null
-    }
-    val limit = 8 * 1024
-    val bytes = runInterruptible { exchange.requestBody.readNBytes(limit + 1) }
-    if (bytes.size > limit) {
-        return null
-    }
-    val input =
-        try {
-            Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString()
-        } catch (_: CharacterCodingException) {
-            return null
-        }
-    return try {
-        JsonReader(input.reader()).use { reader ->
-            reader.strictness = Strictness.STRICT
-            reader.beginObject()
-            val fields = mutableMapOf<String, String>()
-            while (reader.hasNext()) {
-                val name = reader.nextName()
-                if (
-                    name !in setOf("username", "password", "totp") ||
-                        name in fields ||
-                        reader.peek() != JsonToken.STRING
-                ) {
-                    return null
-                }
-                fields[name] = reader.nextString()
-            }
-            reader.endObject()
-            val username = fields["username"] ?: return null
-            val password = fields["password"] ?: return null
-            val totp = fields["totp"] ?: return null
-            if (
-                reader.peek() != JsonToken.END_DOCUMENT ||
-                    username.isBlank() ||
-                    username.toByteArray(Charsets.UTF_8).size > 256 ||
-                    password.toByteArray(Charsets.UTF_8).size !in 1..1024 ||
-                    totp.length != 6 ||
-                    totp.any { it !in '0'..'9' }
-            ) {
-                return null
-            }
-            LoginCredentials(username, password, totp)
-        }
-    } catch (_: IOException) {
-        null
-    } catch (_: IllegalStateException) {
-        null
     }
 }

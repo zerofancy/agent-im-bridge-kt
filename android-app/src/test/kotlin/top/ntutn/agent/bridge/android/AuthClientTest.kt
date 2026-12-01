@@ -138,6 +138,43 @@ class AuthClientTest {
         }
     }
 
+    @Test
+    fun deviceLoginRefreshAndRevokeUseBodiesWithoutRefreshBearer() {
+        httpsServer().use { server ->
+            val token = "a".repeat(43)
+            val refresh = "b".repeat(43)
+            val device = "11111111-1111-1111-1111-111111111111"
+            val response =
+                """{"token":"$token",$sessionFields,"refreshToken":"$refresh","refreshExpiresAt":"2026-12-10T00:00:00Z","deviceId":"$device"}"""
+            server.enqueue(MockResponse().setBody(response))
+            server.enqueue(MockResponse().setBody(response))
+            server.enqueue(MockResponse().setResponseCode(204))
+            runBlocking {
+                val result = client.login(server.url("/"), "zero", "password", "123456", true)
+                assertEquals(refresh, result.refreshToken)
+                assertEquals(device, result.deviceId)
+                client.refresh(server.url("/"), refresh, device)
+                client.revoke(server.url("/"), refresh)
+            }
+            val login = JsonParser.parseString(server.takeRequest().body.readUtf8()).asJsonObject
+            assertEquals(true, login["rememberDevice"].asBoolean)
+            val renewal = server.takeRequest()
+            assertEquals("/api/v1/auth/refresh", renewal.path)
+            assertNull(renewal.getHeader("Authorization"))
+            val body = JsonParser.parseString(renewal.body.readUtf8()).asJsonObject
+            assertEquals(setOf("refreshToken", "requestId"), body.keySet())
+            assertEquals(refresh, body["refreshToken"].asString)
+            assertEquals(device, body["requestId"].asString)
+            val revoke = server.takeRequest()
+            assertEquals("/api/v1/auth/revoke", revoke.path)
+            assertNull(revoke.getHeader("Authorization"))
+            assertEquals(
+                refresh,
+                JsonParser.parseString(revoke.body.readUtf8()).asJsonObject["refreshToken"].asString,
+            )
+        }
+    }
+
     private fun httpsServer() =
         MockWebServer().apply {
             useHttps(serverCertificates.sslSocketFactory(), false)

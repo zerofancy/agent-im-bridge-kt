@@ -6,183 +6,266 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import java.io.File
 import java.io.IOException
-import kotlin.time.Clock
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import okhttp3.HttpUrl
 
 internal data class AuthUiState(
     val address: String,
     val session: SessionInfo? = null,
     val busy: Boolean = false,
     val message: String? = null,
+    val restoreFailed: Boolean = false,
 )
 
 internal class AuthViewModel(application: Application) : AndroidViewModel(application) {
     private val preferences = application.getSharedPreferences("connection", Context.MODE_PRIVATE)
-    private val client = AuthClient()
+    private val sessions = DeviceSessionManager(EncryptedDeviceSessionStore(application))
     private val mutableState =
         MutableStateFlow(
-            AuthUiState(preferences.getString("address", DEFAULT_ADDRESS) ?: DEFAULT_ADDRESS)
+            AuthUiState(
+                preferences.getString("address", DEFAULT_ADDRESS) ?: DEFAULT_ADDRESS,
+                busy = true,
+            )
         )
     val state = mutableState.asStateFlow()
-    val chat = ChatController(viewModelScope, File(application.filesDir, "chat"))
+    val chat =
+        ChatController(
+            viewModelScope,
+            File(application.filesDir, "chat"),
+            SessionChatTransport(sessions),
+        )
+    private var foreground = true
+    private var renewal: Job? = null
+    private var signingOut = false
 
-    private class ActiveSession(val origin: HttpUrl, val token: String)
+    init {
+        viewModelScope.launch {
+            sessions.session.collect { current ->
+                if (current != null && !signingOut) {
+                    bind(current)
+                } else if (current == null) {
+                    chat.closeSession()
+                    mutableState.update {
+                        it.copy(
+                            session = null,
+                            message =
+                                if (it.session != null && !signingOut) {
+                                    "设备登录已失效，请重新登录。"
+                                } else {
+                                    it.message
+                                },
+                        )
+                    }
+                }
+            }
+        }
+        restore()
+    }
 
-    private var activeSession: ActiveSession? = null
-    private var expiration: Job? = null
+    private fun restore() {
+        mutableState.update { it.copy(busy = true, message = "正在恢复登录…") }
+        viewModelScope.launch {
+            try {
+                sessions.restore()
+                sessions.session.value?.let { bind(it) }
+                mutableState.update { it.copy(busy = false, restoreFailed = false, message = null) }
+                refreshSession()
+                scheduleRenewal()
+            } catch (_: IOException) {
+                mutableState.update {
+                    it.copy(
+                        busy = false,
+                        restoreFailed = true,
+                        message = "无法读取本机登录凭据。可重试，或清除本机登录后重新登录。",
+                    )
+                }
+            }
+        }
+    }
 
     fun signIn(address: String, username: String, password: String, totp: String): Boolean {
-        if (state.value.busy || activeSession != null) {
+        if (state.value.busy || state.value.restoreFailed || sessions.session.value != null) {
             return false
         }
         val origin = parseServerAddress(address)
-        if (origin == null) {
-            showMessage("请输入 HTTPS 服务地址，可包含端口。")
+        val invalid =
+            when {
+                origin == null -> {
+                    "请输入 HTTPS 服务地址，可包含端口。"
+                }
+                username.isBlank() || username.toByteArray().size > 256 -> {
+                    "请输入有效用户名。"
+                }
+                password.isEmpty() || password.toByteArray().size > 1_024 -> {
+                    "请输入有效密码。"
+                }
+                totp.length != 6 || totp.any { it !in '0'..'9' } -> {
+                    "请输入六位验证码。"
+                }
+                else -> {
+                    null
+                }
+            }
+        if (invalid != null) {
+            mutableState.update { it.copy(message = invalid) }
             return false
         }
-        if (username.isBlank() || username.toByteArray().size > 256) {
-            showMessage("请输入有效用户名。")
-            return false
-        }
-        if (password.isEmpty() || password.toByteArray().size > 1_024) {
-            showMessage("请输入有效密码。")
-            return false
-        }
-        if (totp.length != 6 || totp.any { it !in '0'..'9' }) {
-            showMessage("请输入六位验证码。")
-            return false
-        }
-        val canonicalAddress = origin.toString().removeSuffix("/")
+        val canonicalAddress = checkNotNull(origin).toString().removeSuffix("/")
         preferences.edit().putString("address", canonicalAddress).apply()
         mutableState.value = AuthUiState(canonicalAddress, busy = true)
         viewModelScope.launch {
             try {
-                val result = client.login(origin, username, password, totp)
-                val active = ActiveSession(origin, result.token)
-                activeSession = active
-                confirmSession(active, result.session)
-                if (activeSession === active) {
-                    chat.openSession(origin, active.token, result.session.environment) {
-                        if (activeSession === active) {
-                            clearSession("会话已失效，请重新登录。")
-                        }
-                    }
-                }
-            } catch (e: AuthHttpFailure) {
+                sessions.login(origin, username, password, totp)
+                bind(checkNotNull(sessions.session.value))
+                mutableState.update { it.copy(busy = false, message = null) }
+                scheduleRenewal()
+            } catch (failure: AuthHttpFailure) {
                 val message =
-                    when (e.status) {
+                    when (failure.status) {
                         401 -> {
                             "用户名、密码或验证码错误。"
                         }
                         429 -> {
-                            e.retryAfter?.let { "尝试过于频繁，请在 $it 秒后重试。" } ?: "尝试过于频繁，请稍后重试。"
+                            failure.retryAfter?.let { "尝试过于频繁，请在 $it 秒后重试。" } ?: "尝试过于频繁，请稍后重试。"
                         }
                         400 -> {
-                            "登录参数无效，请检查输入。"
+                            "登录参数无效，或服务尚未升级以支持设备登录。"
                         }
                         else -> {
-                            "服务暂时无法登录（HTTP ${e.status}）。"
+                            "服务暂时无法登录（HTTP ${failure.status}）。"
                         }
                     }
                 mutableState.update { it.copy(busy = false, message = message) }
             } catch (_: IOException) {
-                mutableState.update { it.copy(busy = false, message = "无法登录，请检查网络、服务地址和证书。") }
+                mutableState.update {
+                    it.copy(busy = false, message = "无法完成登录或安全保存凭据，请检查网络、服务版本和本机存储。")
+                }
             }
         }
         return true
     }
 
     fun refreshSession() {
-        val active = activeSession ?: return
         if (state.value.busy) {
             return
         }
-        val session = checkNotNull(state.value.session)
-        if (session.expiresAt <= Clock.System.now()) {
-            clearSession("会话已过期，请重新登录。")
+        if (state.value.restoreFailed) {
+            restore()
+            return
+        }
+        if (sessions.session.value == null) {
             return
         }
         mutableState.update { it.copy(busy = true, message = null) }
         viewModelScope.launch {
             try {
-                val details = client.session(active.origin, active.token)
-                if (activeSession === active) {
-                    confirmSession(active, details)
-                }
-            } catch (e: AuthHttpFailure) {
-                if (activeSession === active) {
-                    if (e.status == 401) {
-                        clearSession("会话已失效，请重新登录。")
-                    } else {
-                        connectionUnconfirmed()
-                    }
-                }
-            } catch (_: IOException) {
-                if (activeSession === active) {
-                    connectionUnconfirmed()
-                }
+                sessions.checkConnection()
+                sessions.session.value?.let { bind(it) }
+                mutableState.update { it.copy(busy = false, message = null) }
+            } catch (_: LoginExpired) {
+                mutableState.update { it.copy(busy = false, message = "设备登录已失效，请重新登录。") }
+            } catch (failure: IOException) {
+                mutableState.update { it.copy(busy = false, message = renewalMessage(failure)) }
             }
         }
     }
 
     fun signOut() {
-        val active = activeSession ?: return
         if (state.value.busy) {
             return
         }
-        expiration?.cancel()
+        signingOut = true
+        renewal?.cancel()
         chat.closeSession()
         mutableState.update { it.copy(busy = true, message = null) }
         viewModelScope.launch {
             try {
-                client.logout(active.origin, active.token)
-                if (activeSession === active) {
-                    clearSession("已退出登录。")
-                }
+                val confirmed = sessions.logout()
+                mutableState.value =
+                    AuthUiState(
+                        state.value.address,
+                        message =
+                            if (confirmed && !state.value.restoreFailed) {
+                                "已退出登录。"
+                            } else {
+                                "已在本机退出，服务器撤销未确认。"
+                            },
+                    )
             } catch (_: IOException) {
-                if (activeSession === active) {
-                    clearSession("已在本机退出，服务器退出未确认，会话将在到期时失效。")
-                }
+                mutableState.update { it.copy(busy = false, message = "无法清除本机登录凭据，请重试退出。") }
+                sessions.session.value?.let { bind(it) }
+            } finally {
+                signingOut = false
+                scheduleRenewal()
             }
         }
     }
 
-    private fun confirmSession(active: ActiveSession, details: SessionInfo) {
-        expiration?.cancel()
-        val remaining = details.expiresAt - Clock.System.now()
-        if (!remaining.isPositive()) {
-            clearSession("会话已过期，请重新登录。")
+    fun setForeground(value: Boolean) {
+        foreground = value
+        chat.setForeground(value)
+        if (value) {
+            refreshSession()
+            scheduleRenewal()
+        } else {
+            renewal?.cancel()
+        }
+    }
+
+    private fun scheduleRenewal() {
+        renewal?.cancel()
+        if (!foreground || sessions.session.value == null) {
             return
         }
-        mutableState.update { it.copy(session = details, busy = false, message = null) }
-        expiration =
+        renewal =
             viewModelScope.launch {
-                delay(remaining)
-                if (activeSession === active) {
-                    clearSession("会话已过期，请重新登录。")
+                while (foreground) {
+                    delay(60_000)
+                    val current = sessions.session.value ?: break
+                    if (signingOut) {
+                        break
+                    }
+                    try {
+                        sessions.access(current.origin, checkNotNull(current.login.deviceId))
+                    } catch (_: LoginExpired) {
+                        break
+                    } catch (failure: IOException) {
+                        mutableState.update { it.copy(message = renewalMessage(failure)) }
+                    }
                 }
             }
     }
 
-    private fun clearSession(message: String) {
-        expiration?.cancel()
-        expiration = null
-        activeSession = null
-        chat.closeSession()
-        mutableState.value = AuthUiState(state.value.address, message = message)
+    private fun bind(current: DeviceSession) {
+        mutableState.update {
+            it.copy(
+                address = current.origin.toString().removeSuffix("/"),
+                session = current.login.session,
+            )
+        }
+        chat.openSession(
+            current.origin,
+            checkNotNull(current.login.deviceId),
+            current.login.session.environment,
+        ) {
+            refreshSession()
+        }
     }
 
-    private fun showMessage(message: String) {
-        mutableState.update { it.copy(message = message) }
-    }
-
-    private fun connectionUnconfirmed() {
-        mutableState.update { it.copy(busy = false, message = "无法确认服务连接，请检查网络后刷新。") }
-    }
+    private fun renewalMessage(failure: IOException): String =
+        when ((failure as? AuthHttpFailure)?.status) {
+            409 -> {
+                "续期状态发生冲突，登录凭据已保留。请重试；持续失败时可退出后重新登录。"
+            }
+            429 -> {
+                "续期请求过于频繁，将稍后重试，登录凭据已保留。"
+            }
+            else -> {
+                "暂时无法确认连接或续期，登录凭据已保留。请检查网络后刷新。"
+            }
+        }
 }

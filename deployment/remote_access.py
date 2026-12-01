@@ -153,6 +153,8 @@ def configure(manager, args, locked):
             if args.job_id == 'setup':
                 _setup(path, manager.env, current, args.port, args.rotate_totp)
             else:
+                # Disable permanently revokes remembered devices before changing configuration.
+                (directory / 'remote-devices.json').unlink(missing_ok=True)
                 if current and current['enabled']:
                     atomic(path, dict(current, enabled=False))
                 print(f'{manager.env} 远程入口已关闭。')

@@ -38,6 +38,21 @@ private constructor(
     val credentials: RemoteCredentials,
     initialState: RemoteTotpState,
 ) {
+    val devices =
+        RemoteDeviceStore(
+            path.resolveSibling("remote-devices.json"),
+            RemoteTokens.hash(
+                listOf(
+                        path.parent.toAbsolutePath().normalize().toString(),
+                        username,
+                        config.string("passwordSalt"),
+                        config.string("passwordHash"),
+                        config.string("totpSecret"),
+                    )
+                    .joinToString("\u0000")
+            ),
+        )
+
     var state = initialState
         private set
 

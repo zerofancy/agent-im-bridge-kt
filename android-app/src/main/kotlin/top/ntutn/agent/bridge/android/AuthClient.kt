@@ -30,7 +30,29 @@ private val bearerPattern = Regex("[A-Za-z0-9._~+/=-]{1,256}")
 
 internal data class SessionInfo(val environment: String, val expiresAt: Instant)
 
-internal class LoginResult(val token: String, val session: SessionInfo)
+internal class LoginResult(
+    val token: String,
+    val session: SessionInfo,
+    val refreshToken: String? = null,
+    val refreshExpiresAt: Instant? = null,
+    val deviceId: String? = null,
+)
+
+internal interface AuthTransport {
+    suspend fun login(
+        origin: HttpUrl,
+        username: String,
+        password: String,
+        totp: String,
+        rememberDevice: Boolean = false,
+    ): LoginResult
+
+    suspend fun session(origin: HttpUrl, token: String): SessionInfo
+
+    suspend fun refresh(origin: HttpUrl, token: String, requestId: String): LoginResult
+
+    suspend fun revoke(origin: HttpUrl, token: String)
+}
 
 internal class AuthHttpFailure(val status: Int, val retryAfter: Int?) : IOException()
 
@@ -55,35 +77,34 @@ internal fun parseServerAddress(input: String): HttpUrl? {
     return address.toHttpUrlOrNull()
 }
 
-internal class AuthClient(baseClient: OkHttpClient = OkHttpClient()) {
+internal class AuthClient(baseClient: OkHttpClient = OkHttpClient()) : AuthTransport {
     private val http = baseClient.bridgeClientBuilder().callTimeout(15, TimeUnit.SECONDS).build()
 
-    suspend fun login(
+    override suspend fun login(
         origin: HttpUrl,
         username: String,
         password: String,
         totp: String,
+        rememberDevice: Boolean,
     ): LoginResult {
         val body =
             JsonObject().apply {
                 addProperty("username", username)
                 addProperty("password", password)
                 addProperty("totp", totp)
+                if (rememberDevice) {
+                    addProperty("rememberDevice", true)
+                }
             }
         val request =
             request(origin, "login").post(body.toString().toByteArray().oneShotJsonBody()).build()
         return http.executeBridgeCall(request) { response ->
             response.requireStatus(200)
-            val json = response.readObject()
-            val token = json.string("token")
-            if (!bearerPattern.matches(token)) {
-                throw IOException("Invalid session token")
-            }
-            LoginResult(token, json.sessionInfo())
+            response.readObject().loginResult()
         }
     }
 
-    suspend fun session(origin: HttpUrl, token: String): SessionInfo =
+    override suspend fun session(origin: HttpUrl, token: String): SessionInfo =
         http.executeBridgeCall(request(origin, "session", token).build()) { response ->
             response.requireStatus(200)
             response.readObject().sessionInfo()
@@ -94,6 +115,31 @@ internal class AuthClient(baseClient: OkHttpClient = OkHttpClient()) {
         http.executeBridgeCall(request) { response ->
             if (response.code != 401) {
                 response.requireStatus(204)
+            }
+        }
+    }
+
+    override suspend fun refresh(origin: HttpUrl, token: String, requestId: String): LoginResult {
+        val body =
+            JsonObject().apply {
+                addProperty("refreshToken", token)
+                addProperty("requestId", requestId)
+            }
+        return http.executeBridgeCall(
+            request(origin, "refresh").post(body.toString().toByteArray().oneShotJsonBody()).build()
+        ) {
+            it.requireStatus(200)
+            it.readObject().loginResult()
+        }
+    }
+
+    override suspend fun revoke(origin: HttpUrl, token: String) {
+        val body = JsonObject().apply { addProperty("refreshToken", token) }
+        http.executeBridgeCall(
+            request(origin, "revoke").post(body.toString().toByteArray().oneShotJsonBody()).build()
+        ) {
+            if (it.code != 401) {
+                it.requireStatus(204)
             }
         }
     }
@@ -197,4 +243,32 @@ private fun JsonObject.sessionInfo(): SessionInfo {
             throw IOException("Invalid session expiry")
         }
     return SessionInfo(environment, expiry)
+}
+
+private fun JsonObject.loginResult(): LoginResult {
+    val token = string("token")
+    if (!bearerPattern.matches(token)) {
+        throw IOException("Invalid session token")
+    }
+    val details = sessionInfo()
+    if (!has("refreshToken")) {
+        return LoginResult(token, details)
+    }
+    val refresh = string("refreshToken")
+    val device = string("deviceId")
+    val expiry =
+        try {
+            Instant.parse(string("refreshExpiresAt"))
+        } catch (_: IllegalArgumentException) {
+            throw IOException("Invalid refresh expiry")
+        }
+    if (
+        !Regex("[A-Za-z0-9_-]{43}").matches(token) ||
+            !Regex("[A-Za-z0-9_-]{43}").matches(refresh) ||
+            !Regex("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}").matches(device) ||
+            expiry < details.expiresAt
+    ) {
+        throw IOException("Invalid device credentials")
+    }
+    return LoginResult(token, details, refresh, expiry, device)
 }

@@ -18,7 +18,7 @@
 
 首次启用监听 `127.0.0.1:1315`。同机的 HTTPS 反向代理将 `https://zp-agent.ntutn.top` 转发到该端口，并允许 SSE 流式响应。代理只连接远程入口，本机管理端口继续由桌面端和 `bridgectl` 通过私有端点文件发现。若同机并行启用另一环境，使用 `--port` 指定不同的固定端口和 HTTPS 入口。
 
-要关闭远程入口，先停止对应环境，再执行 `./bridgectl remote disable --env prod` 并重新启动。密码修改、配对变更和关闭均在对应环境停止时配置。会话最长八小时，Bridge 重启后需要重新登录。
+要关闭远程入口，先停止对应环境，再执行 `./bridgectl remote disable --env prod` 并重新启动。密码修改、配对变更和关闭均在对应环境停止时配置。旧式会话最长八小时，Bridge 重启后需要重新登录。支持设备登录的新客户端可通过 `rememberDevice: true` 获取持久化刷新凭据，服务重启后仍可恢复，连续 30 天未续期则过期。详见 [设备登录与续期协议](remote-device-sessions.html)。Android 新客户端默认启用设备登录，使用 Keystore 加密保存凭据并自动恢复、续期；须配合支持该协议的服务端。旧客户端仍使用旧式登录。
 
 远程登录必须同时提交用户名、密码和 TOTP。`remote setup` 提示输入用户名，保存在当前环境的私有 `remote-access.json` 的 `username` 字段；用户名区分大小写，保留首尾空格并严格匹配，不设隐式默认账号。旧配置升级前必须补充此字段。安卓服务地址下拉框提供正式与开发地址，也允许手动输入。
 
@@ -33,7 +33,7 @@
 adb install -r android-app/build/outputs/apk/debug/android-app-debug.apk
 ```
 
-默认连接 `https://zp-agent.ntutn.top`。用 dev 验证时，在登录页选择 `https://zp-agent-dev.ntutn.top`。登录后可以新建会话、读历史、发消息并查看流式回复。关闭 App 进程后需要重新登录，已保存的草稿按服务器和会话恢复。
+默认连接 `https://zp-agent.ntutn.top`。用 dev 验证时，在登录页选择 `https://zp-agent-dev.ntutn.top`。登录后可以新建会话、读历史、发消息并查看流式回复。启用设备登录后，关闭 App 进程再打开会从加密凭据恢复并按需续期；连续 30 天未续期或设备被撤销时需重新登录。已保存的草稿按服务器和会话恢复。
 
 Release 构建开启 R8 和资源优化，并通过 gradle-keyring 自动签名，复用 Kica 的长期发布密钥。先按 [Android 签名配置](android-signing.md) 配置本机 keystore 和系统密钥环；只构建 Debug 且尚未配置签名时可加 `-PkeyringSigning=false`。签名构建必须关闭配置缓存。构建、Lint 和测试可共用一个增大 Metaspace 的 Gradle 进程：
 

@@ -49,12 +49,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        model.chat.setForeground(true)
-        model.refreshSession()
+        model.setForeground(true)
     }
 
     override fun onStop() {
-        model.chat.setForeground(false)
+        model.setForeground(false)
         super.onStop()
     }
 }

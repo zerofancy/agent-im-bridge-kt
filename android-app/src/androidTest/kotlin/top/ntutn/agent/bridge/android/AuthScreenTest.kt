@@ -7,6 +7,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import kotlin.time.Instant
 import org.junit.Assert.assertEquals
@@ -37,6 +38,29 @@ class AuthScreenTest {
     }
 
     @Test
+    fun unreadableSavedLoginOffersExplicitRecoveryWithoutAnotherLoginForm() {
+        var retries = 0
+        var clears = 0
+        compose.setContent {
+            MaterialTheme {
+                AuthScreen(
+                    AuthUiState(DEFAULT_ADDRESS, restoreFailed = true),
+                    onSignIn = { _, _, _, _ -> error("Must explicitly recover or clear") },
+                    onRefresh = { retries++ },
+                    onSignOut = { clears++ },
+                )
+            }
+        }
+        compose.onNodeWithTag("bridge_login").assertDoesNotExist()
+        compose.onNodeWithText("重试恢复登录").performClick()
+        compose.onNodeWithText("清除本机登录").performClick()
+        compose.runOnIdle {
+            assertEquals(1, retries)
+            assertEquals(1, clears)
+        }
+    }
+
+    @Test
     fun loginFormPreservesLeadingZeroAndClearsCredentialsAfterSubmit() {
         var input: List<String>? = null
         compose.setContent {
@@ -56,7 +80,7 @@ class AuthScreenTest {
         compose.onNodeWithTag("bridge_username").performTextInput("zero")
         compose.onNodeWithTag("bridge_password").performTextInput("test-password")
         compose.onNodeWithTag("bridge_totp").performTextInput("012345")
-        compose.onNodeWithText("登录").performClick()
+        compose.onNodeWithText("登录").performScrollTo().performClick()
         compose.runOnIdle {
             assertEquals(listOf(DEFAULT_ADDRESS, "zero", "test-password", "012345"), input)
         }

@@ -67,7 +67,10 @@ internal fun AuthScreen(
             ) {
                 Text("Agent Bridge", style = MaterialTheme.typography.h4)
                 AppUpdateButton()
-                if (state.session == null) {
+                if (state.restoreFailed) {
+                    OutlinedButton(onClick = onRefresh, enabled = !state.busy) { Text("重试恢复登录") }
+                    OutlinedButton(onClick = onSignOut, enabled = !state.busy) { Text("清除本机登录") }
+                } else if (state.session == null) {
                     SignInForm(state, onSignIn)
                 } else {
                     SessionDetails(state.address, state.session, state.busy, onRefresh, onSignOut)
@@ -92,6 +95,7 @@ private fun SignInForm(state: AuthUiState, onSignIn: (String, String, String, St
     var password by remember { mutableStateOf("") }
     var totp by remember { mutableStateOf("") }
     Text("连接 Bridge 服务", style = MaterialTheme.typography.h6)
+    Text("登录后将在本机安全保存设备凭据，重启应用无需重复登录。")
     ExposedDropdownMenuBox(
         expanded = expanded && !state.busy,
         onExpandedChange = {
@@ -187,7 +191,7 @@ private fun SessionDetails(
     Text("已登录", style = MaterialTheme.typography.h6)
     Text(address)
     Text("环境 ${session.environment}")
-    Text("会话到期 $expires")
+    Text("访问凭据到期 $expires（自动续期）")
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         OutlinedButton(
             onClick = onRefresh,

@@ -85,6 +85,16 @@ class RemoteAccessTests(unittest.TestCase):
         self.assertIn(rotated['totpSecret'], terminal)
         self.assertEqual((-1, 0, 0), tuple(rotated[key] for key in ('lastStep', 'failures', 'blockedUntil')))
 
+    def test_disable_revokes_only_current_environment_devices(self):
+        self.run_remote('setup')
+        devices = self.manager.directory / 'remote-devices.json'
+        atomic(devices, {'fixture': True})
+        other = self.root / 'environments' / 'prod' / 'remote-devices.json'
+        atomic(other, {'fixture': True})
+        self.run_remote('disable', tty=False)
+        self.assertFalse(devices.exists())
+        self.assertTrue(other.exists())
+
     def test_setup_requires_terminal_and_stopped_service(self):
         with self.assertRaisesRegex(ValueError, '需要前台终端'):
             self.run_remote('setup', tty=False)
