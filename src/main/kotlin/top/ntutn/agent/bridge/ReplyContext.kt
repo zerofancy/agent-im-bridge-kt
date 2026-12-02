@@ -32,6 +32,15 @@ data class MessageInput(
     val documentQuote: String? = null,
     val documentUrl: String? = null,
     val hasAttachments: Boolean = false,
+    val mentions: List<MentionIdentity> = emptyList(),
+)
+
+/** A Bridge-provided binding from one Feishu placeholder to its canonical identity. */
+data class MentionIdentity(
+    val placeholder: String,
+    val sender: MessageSender,
+    val name: String? = null,
+    val isBot: Boolean = false,
 )
 
 data class QuotedMessage(
@@ -120,6 +129,11 @@ class ReplyContext(
         names: SenderNameCache? = null,
     ): PreparedPrompt {
         val conversationContext = currentConversationContext(route, input)
+        val includeStructuredIdentity =
+            input.platformName == "飞书" &&
+                route.origin == ReplyOrigin.IM &&
+                route.documentComment == null &&
+                input.replyDocumentComment == null
         val place =
             input.platformName +
                 when (input.chatType) {
@@ -212,7 +226,13 @@ class ReplyContext(
             val current =
                 documentContext +
                     selectionContext +
-                    messageMetadata(input.sender, input.createTime, names) +
+                    messageMetadata(
+                        input.sender,
+                        input.createTime,
+                        names,
+                        includeStructuredIdentity,
+                    ) +
+                    mentionMetadata(if (includeStructuredIdentity) { input.mentions } else { emptyList() }) +
                     "\n" +
                     (if (input.reactionTarget != null) {
                         "【用户通过表情回复发送的新消息】\n"
@@ -267,10 +287,16 @@ class ReplyContext(
                     omitted++
                 } else {
                     val body =
-                        render(message, names) { owner, key, type, name ->
+                        render(message, names, includeStructuredIdentity) { owner, key, type, name ->
                             download(owner.id, key, type, name)
                         }
-                    val metadata = messageMetadata(message.sender, message.createTime, names)
+                    val metadata =
+                        messageMetadata(
+                            message.sender,
+                            message.createTime,
+                            names,
+                            includeStructuredIdentity,
+                        )
                     history +=
                         message.id to
                             ((if (message.id == input.parentId) {
@@ -317,6 +343,7 @@ class ReplyContext(
     private suspend fun render(
         message: QuotedMessage,
         names: SenderNameCache?,
+        includeStructuredIdentity: Boolean,
         resourceOwnerId: String? = null,
         download: suspend (QuotedMessage, String, String, String?) -> String,
     ): String {
@@ -330,8 +357,23 @@ class ReplyContext(
                 for ((index, child) in message.forwarded.withIndex()) {
                     currentCoroutineContext().ensureActive()
                     append("【转发消息 ${index + 1}】\n")
-                    append(messageMetadata(child.sender, child.createTime, names)).append('\n')
-                    append(render(child, names, resourceOwnerId ?: message.id, download))
+                    append(
+                        messageMetadata(
+                            child.sender,
+                            child.createTime,
+                            names,
+                            includeStructuredIdentity,
+                        )
+                    ).append('\n')
+                    append(
+                        render(
+                            child,
+                            names,
+                            includeStructuredIdentity,
+                            resourceOwnerId ?: message.id,
+                            download,
+                        )
+                    )
                         .append("\n\n")
                 }
                 if (message.forwarded.isEmpty()) {
@@ -398,4 +440,23 @@ class ReplyContext(
 
     private fun renderInteractive(body: com.google.gson.JsonObject): String =
         CardContextRenderer.render(body)
+}
+
+private fun mentionMetadata(mentions: List<MentionIdentity>): String {
+    val values =
+        mentions.mapNotNull { mention ->
+            val id = mention.sender.id?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            json(
+                "placeholder" to mention.placeholder,
+                "id" to id,
+                "id_type" to mention.sender.idType,
+                "type" to mention.sender.type,
+                "name" to mention.name?.takeIf { it.isNotBlank() },
+                "is_bot" to mention.isBot,
+            )
+        }
+    if (values.isEmpty()) {
+        return ""
+    }
+    return "\n【本消息提及的对象（Bridge 提供）】\n${values.joinToString(prefix = "[", postfix = "]")}\n【本消息提及的对象结束】\n"
 }

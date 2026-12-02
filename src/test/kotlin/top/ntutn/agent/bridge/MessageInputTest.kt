@@ -28,6 +28,7 @@ class MessageInputTest {
         senderType: String = "user",
         type: String = "text",
         mention: Boolean = false,
+        mentions: List<Map<String, Any>>? = null,
         id: String = "om_test",
         createdAt: String = System.currentTimeMillis().toString(),
         rawContent: String? = null,
@@ -54,7 +55,7 @@ class MessageInputTest {
                                 "message_type" to type,
                                 "content" to (rawContent ?: gson.toJson(mapOf("text" to text))),
                                 "mentions" to
-                                    if (mention) {
+                                    (mentions ?: if (mention) {
                                         listOf(
                                             mapOf<String, Any>(
                                                 "key" to "@_user_1",
@@ -64,7 +65,7 @@ class MessageInputTest {
                                         )
                                     } else {
                                         emptyList<Map<String, Any>>()
-                                    },
+                                    }),
                             ),
                     )
             )
@@ -143,6 +144,28 @@ class MessageInputTest {
         assertEquals(
             MessageInput("p2p", "om_parent", MessageSender(owner), "1788937445000"),
             extractMessageInput(message(createdAt = "1788937445000")),
+        )
+    }
+
+    @Test
+    fun `message input preserves canonical bindings for each mention`() {
+        val input =
+            extractMessageInput(
+                message(
+                    text = "@_user_1 请和 @_user_2 一起 review",
+                    mentions =
+                        listOf(
+                            mapOf("key" to "@_user_1", "id" to mapOf("open_id" to "ou_alice"), "name" to "Alice"),
+                            mapOf("key" to "@_user_2", "id" to mapOf("open_id" to "ou_bot"), "name" to "Bridge"),
+                        ),
+                )
+            )
+        assertEquals(
+            listOf(
+                MentionIdentity("@_user_1", MessageSender("ou_alice"), "Alice"),
+                MentionIdentity("@_user_2", MessageSender("ou_bot", type = "bot"), "Bridge", true),
+            ),
+            input.mentions,
         )
     }
 

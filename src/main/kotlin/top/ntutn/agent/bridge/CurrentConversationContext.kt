@@ -12,14 +12,17 @@ internal fun currentConversationContext(route: ReplyRoute, input: MessageInput):
     }
     return buildString {
         appendLine("【当前会话信息（Bridge 提供）】")
-        appendLine(
+        val context =
             json(
                 "platform" to input.platformName,
                 "chat_type" to input.chatType,
                 "chat_id" to route.chatId,
                 "message_id" to route.messageId,
             )
-        )
+        if (input.platformName == "飞书") {
+            senderIdentityJson(input.sender)?.let { context.add("actor", it) }
+        }
+        appendLine(context)
         if (input.reactionTarget != null) {
             appendLine("触发方式：表情回复；message_id 是被回复的原消息 ID。")
         }

@@ -214,8 +214,11 @@ class SenderNamesTest {
             )
         val timestamp = java.time.Instant.parse("2026-09-09T07:04:05Z").toEpochMilli().toString()
         assertEquals(
-            "【发送人：张 三 姓名】【发送时间：2026-09-09 15:04:05 +08:00】",
-            messageMetadata(MessageSender("id"), timestamp, cache),
+            """
+            【发送人：张 三 姓名】【发送时间：2026-09-09 15:04:05 +08:00】
+            【发送人身份（Bridge 提供）：{"id":"id","id_type":"open_id","type":"user"}】
+            """.trimIndent(),
+            messageMetadata(MessageSender("id"), timestamp, cache, includeIdentity = true),
         )
         for (bad in listOf(null, "", "wrong", "-1", "999999999999999999999999")) {
             assertEquals("未知", messageTime(bad))

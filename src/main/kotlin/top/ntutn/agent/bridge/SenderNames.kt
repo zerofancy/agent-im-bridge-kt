@@ -148,6 +148,7 @@ internal suspend fun messageMetadata(
     sender: MessageSender,
     createTime: String?,
     names: SenderNameCache?,
+    includeIdentity: Boolean = false,
 ): String {
     val name =
         names?.name(sender)
@@ -169,5 +170,20 @@ internal suspend fun messageMetadata(
         } else {
             name
         }
-    return "【发送人：$label】【发送时间：${messageTime(createTime)}】"
+    val identity = if (includeIdentity) { senderIdentityJson(sender) } else { null }
+    return buildString {
+        append("【发送人：$label】【发送时间：${messageTime(createTime)}】")
+        if (identity != null) {
+            append("\n【发送人身份（Bridge 提供）：$identity】")
+        }
+    }
+}
+
+internal fun senderIdentityJson(sender: MessageSender): com.google.gson.JsonObject? {
+    val id = sender.id?.takeIf { it.isNotBlank() } ?: return null
+    return json(
+        "id" to id,
+        "id_type" to sender.idType,
+        "type" to sender.type,
+    )
 }

@@ -35,5 +35,17 @@ fun extractMessageInput(message: NormalizedMessage): MessageInput {
                 (message.rawContentType == "post" &&
                     Regex("\"tag\"\\s*:\\s*\"(img|file|media|audio|video)\"")
                         .containsMatchIn(event.message.content.orEmpty())),
+        mentions =
+            message.mentions.mapNotNull { mention ->
+                val placeholder = mention.key?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val openId = mention.openId?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                MentionIdentity(
+                    placeholder = placeholder,
+                    sender =
+                        MessageSender(openId, "open_id", if (mention.isBot) { "bot" } else { "user" }),
+                    name = mention.name?.takeIf { it.isNotBlank() },
+                    isBot = mention.isBot,
+                )
+            },
     )
 }

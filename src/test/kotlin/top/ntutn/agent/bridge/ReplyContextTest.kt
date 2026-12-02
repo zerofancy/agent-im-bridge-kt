@@ -74,6 +74,55 @@ class ReplyContextTest {
     }
 
     @Test
+    fun `current mentions and every history sender have independent structured identities`(): Unit =
+        runBlocking {
+            val forwarded =
+                text("forwarded").copy(sender = MessageSender("ou_forwarded"), createTime = "0")
+            val parent =
+                QuotedMessage(
+                    "parent",
+                    "chat",
+                    null,
+                    "merge_forward",
+                    "",
+                    sender = MessageSender("ou_parent"),
+                    createTime = "1",
+                    forwarded = listOf(forwarded),
+                )
+            val result =
+                context(Source(mapOf(parent.id to parent)))
+                    .prepare(
+                        route,
+                        "@_user_1 请 review",
+                        MessageInput(
+                            "p2p",
+                            parent.id,
+                            MessageSender("ou_current"),
+                            "2",
+                            mentions =
+                                listOf(
+                                    MentionIdentity(
+                                        "@_user_1",
+                                        MessageSender("ou_mentioned"),
+                                        "被提及者",
+                                    )
+                                ),
+                        ),
+                        emptySet(),
+                    )
+            try {
+                assertContains(result.text, "\"actor\":{\"id\":\"ou_current\"")
+                assertContains(result.text, "\"placeholder\":\"@_user_1\"")
+                assertContains(result.text, "\"id\":\"ou_mentioned\"")
+                assertContains(result.text, "【发送人身份（Bridge 提供）：{\"id\":\"ou_parent\"")
+                assertContains(result.text, "【发送人身份（Bridge 提供）：{\"id\":\"ou_forwarded\"")
+                assertContains(result.text, "【发送人身份（Bridge 提供）：{\"id\":\"ou_current\"")
+            } finally {
+                result.release()
+            }
+        }
+
+    @Test
     fun `whole and partial comments carry current document locator and scope on every request`():
         Unit = runBlocking {
         val source = Source(emptyMap())
