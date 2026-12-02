@@ -1,7 +1,6 @@
-import { createRequire } from 'node:module';
 import { isAbsolute } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { guardCodexProcess } from './codex-lifecycle.mjs';
+import { loadSystem } from './runtime-resolve.mjs';
 
 export const name = 'bridge-codex';
 export const inject = ['subagents', 'subprocess'];
@@ -55,8 +54,5 @@ export async function activateCodexProvider(ctx, config, loadOfficial) {
 }
 
 export async function apply(ctx, config) {
-    await activateCodexProvider(ctx, config, async () => {
-        const require = createRequire(new URL('./runtime/package.json', import.meta.url));
-        return import(pathToFileURL(require.resolve('@deepseek-ai/dsh-subagent-codex')).href);
-    });
+    await activateCodexProvider(ctx, config, async () => loadSystem('@deepseek-ai/dsh-subagent-codex'));
 }

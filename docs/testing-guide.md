@@ -43,7 +43,7 @@ ChatService 的 `/new` 顺序、降级、排空及唯一初始化轮次由 `Doub
 
 ## DeepSeek Harness
 
-默认 `./gradlew test installDist` 包含假 ACP 后端、配置与会话、部署向导，以及 Node 策略插件的离线测试。构建分发需要 Node 24.9+ 和 npm；固定 `0.2.2-rc.1` 的依赖首次准备需要访问 npm 源，之后按锁文件和完整性清单复用构建缓存。
+默认 `./gradlew test installDist` 包含假 ACP 后端、配置与会话、部署向导，以及 Node 策略插件的离线测试。快照只携带 Bridge 受控 wrapper、profile 补丁和 helper 插件；dsh、其 npm 依赖及 Codex 由部署设备自行安装（Node ≥24.9.0），Bridge 运行时从 PATH 或显式绝对路径解析系统 dsh，不内置固定版本或完整性清单。
 
 可单独运行策略测试或后端回归：
 
@@ -53,15 +53,6 @@ ChatService 的 `/new` 顺序、降级、排空及唯一初始化轮次由 `Doub
 python3 -m unittest discover -s deployment -p 'test_deepseek_setup.py'
 ```
 
-分发构建完成后，可对安装后的真实 CLI/wrapper 运行无账号集成测试：
-
-```bash
-python3 deployment/deepseek/tests/runtime_smoke.py \
-  --base build/install/agent-im-bridge-kt/libexec/deepseek
-```
-
-该测试在临时发布副本替换模型适配器为确定性本地实现，保留真实 CLI、ACP、策略插件和 wrapper；覆盖三种模式、恢复降权、pre-step 策略漂移、子 Agent、原生取消、真实 `write`/`bash` 内外写入及符号链接逃逸。另在持久化 pending inbox 后强制结束进程，验证恢复后的新输入不会唤醒旧请求。原始安装树保持不变，不需要账号、Key 或模型网络请求。
-
 后端回归覆盖会话绑定先落盘再提交、同 ID 续聊、只提取最终公开正文、原生取消等待终态、close 清理屏障、跨会话并发、连接结果未知不重放、晚到创建结果清理，以及握手途中整体退出的进程回收。策略回归覆盖 fresh/resumed 权限覆盖、子 Agent、拒绝交互与自主工作、存储失败阻止发布、沙箱不可用/部分执行拒绝。默认测试不使用本机账户或访问收费模型。
 
 `DeepSeekRpcErrorsTest` 与假 ACP 回归覆盖上游 `-32603 / turn failed` 的明确认证、限流、额度和网络错误，以及未知内部错误、输出失败、close 失败与日志脱敏。认证失败轮次须完成提交记录、等待 close 确认，并允许同会话的后续请求继续。
@@ -70,16 +61,9 @@ python3 deployment/deepseek/tests/runtime_smoke.py \
 
 取消恢复回归通过延迟 RPC 响应验证：已发出的恢复请求被取消后，晚到的明确拒绝释放本地占用且不发送 close；晚到成功须等待 close 确认；传输结果不明仍保持占用直到进程退出。API Key 向导回归检查完整回环登录网址与 SSH 提示可见、无关输出被过滤、非交互拒绝及临时进程清理。
 
-原生 Codex 子智能体离线回归检查本机配置开关、独立 home/model、受限模式禁用、固定 native payload，以及取消时的终态屏障。尚无匹配终态时不得转发 EOF/terminate；晚到轮次 ID 必须补发中断；跨子任务隔离、断流但仍存活、明确拒绝与未知失败、进程死亡后的范围清理均需验证。只使用临时状态与本地 Responses 服务的真实 Codex smoke 不要求账号或模型网络访问；使用本机真实账号另需显式 `CODEX_LIVE_TEST=1`，不得纳入默认测试。
+原生 Codex 子智能体离线回归检查本机配置开关、独立 home/model、受限模式禁用，以及取消时的终态屏障。尚无匹配终态时不得转发 EOF/terminate；晚到轮次 ID 必须补发中断；跨子任务隔离、断流但仍存活、明确拒绝与未知失败、进程死亡后的范围清理均需验证。只使用临时状态与本地 Responses 服务的真实 Codex smoke 不要求账号或模型网络访问；使用本机真实账号另需显式 `CODEX_LIVE_TEST=1`，不得纳入默认测试。
 
-无账号的原生集成测试使用安装产物中的固定 Codex，验证真实工具写入和中断终态顺序：
-
-```bash
-node deployment/deepseek/tests/native-codex-smoke.mjs \
-  --runtime build/install/agent-im-bridge-kt/libexec/deepseek/runtime
-```
-
-真实 JVM Runner 的两轮与重启续聊测试需显式提供受控发行包、独立状态和工作目录；测试不会读取或复制凭据：
+真实 JVM Runner 的两轮与重启续聊测试需显式提供受控入口、独立状态和工作目录；测试不会读取或复制凭据：
 
 ```bash
 DEEPSEEK_LIVE_TEST=1 \

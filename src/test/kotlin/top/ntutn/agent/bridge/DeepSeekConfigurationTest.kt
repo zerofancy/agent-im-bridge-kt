@@ -126,7 +126,8 @@ class DeepSeekConfigurationTest {
             env.directory.resolve("runtime.json"),
             json("workspace" to work.toString(), "deepseekBinary" to rawCli.toString()),
         )
-        assertFailsWith<IllegalArgumentException> { env.backend(BackendId.DEEPSEEK, env.options()) }
+        val overridden = env.backend(BackendId.DEEPSEEK, env.options())
+        assertEquals(rawCli.toString(), overridden.binary)
         JsonFiles.write(env.directory.resolve("runtime.json"), json("workspace" to work.toString()))
         val prod = RuntimeEnvironment(temp, "prod", "r-one")
         JsonFiles.write(

@@ -49,23 +49,8 @@ tasks.register<JavaExec>("desktopSmokeServer") {
 }
 
 // Runtime snapshots are published outside build/. The generated distribution is never a live
-// classpath.
-val deepSeekRuntimeDirectory = layout.buildDirectory.dir("deepseek-runtime")
-val prepareDeepSeekRuntime by
-    tasks.registering(Exec::class) {
-        group = "distribution"
-        description =
-            "Stage the pinned DeepSeek CLI and production dependencies for an immutable release"
-        inputs.files(fileTree("deployment/deepseek") { exclude("__pycache__/**", "tests/**") })
-        outputs.dir(deepSeekRuntimeDirectory)
-        workingDir(projectDir)
-        commandLine(
-            "python3",
-            "deployment/deepseek/prepare_runtime.py",
-            "--output",
-            deepSeekRuntimeDirectory.get().asFile.absolutePath,
-        )
-    }
+// classpath. dsh and its npm dependencies are installed on the host; only the Bridge control
+// wrapper, patches and helper plugins ship inside the release snapshot.
 
 distributions {
     main {
@@ -97,6 +82,7 @@ distributions {
                     "oauth-login.mjs",
                     "bridge-codex.mjs",
                     "codex-lifecycle.mjs",
+                    "runtime-resolve.mjs",
                 )
                 into("libexec/deepseek")
                 eachFile {
@@ -104,10 +90,6 @@ distributions {
                         permissions { unix("755") }
                     }
                 }
-            }
-            from(prepareDeepSeekRuntime) {
-                include("runtime/**")
-                into("libexec/deepseek")
             }
             from("deployment/bridgectl") {
                 into("bin")
@@ -185,21 +167,6 @@ tasks.named<Sync>("installDist") {
                 require(lock != null) { "旧版 Bridge 仍在运行；先停止旧实例，禁止覆盖运行中的安装目录" }
                 lock.release()
             }
-        }
-    }
-    doLast {
-        val verification =
-            providers.exec {
-                workingDir(projectDir)
-                commandLine(
-                    "python3",
-                    "deployment/verify_deepseek_distribution.py",
-                    destinationDir.absolutePath,
-                )
-                isIgnoreExitValue = true
-            }
-        require(verification.result.get().exitValue == 0) {
-            "DeepSeek distribution verification failed; rebuild the pinned runtime"
         }
     }
 }

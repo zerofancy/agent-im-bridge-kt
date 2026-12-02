@@ -1,6 +1,5 @@
-"""Isolated foreground setup for the release-owned DeepSeek Harness runtime."""
+"""Isolated foreground setup for the release-owned DeepSeek Harness wrapper."""
 
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -93,21 +92,8 @@ def validate_configuration(manager, settings, config):
             raise ValueError("DeepSeek Codex 子智能体状态不能与工作目录、其他后端或桌面 .codex 目录重叠")
     if settings.get("deepseekBinary"):
         binary = Path(settings["deepseekBinary"])
-        manifest = binary.parent / "runtime/runtime-manifest.json"
-        if binary.name != "dsh" or not binary.is_file() or binary.absolute() != binary.resolve() \
-                or not manifest.is_file() or manifest.is_symlink():
-            raise ValueError("deepseekBinary 只能覆盖为带固定运行清单的受控 dsh wrapper，不能使用普通 CLI")
-
-
-def _controlled_override(binary, reference):
-    def digest(path):
-        value = hashlib.sha256()
-        with path.open("rb") as source:
-            for chunk in iter(lambda: source.read(1024 * 1024), b""):
-                value.update(chunk)
-        return value.digest()
-    if not reference.is_file() or digest(binary) != digest(reference):
-        raise ValueError("deepseekBinary 必须与选定发布版本的受控 wrapper 一致，不能使用普通 CLI")
+        if not binary.is_absolute() or not binary.is_file() or not os.access(binary, os.X_OK):
+            raise ValueError("deepseekBinary 必须指向可执行的绝对路径")
 
 
 def _run(argv, environment, cwd):
@@ -117,7 +103,7 @@ def _run(argv, environment, cwd):
             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=25,
         )
     except (OSError, subprocess.SubprocessError):
-        raise RuntimeError("DeepSeek 配置检查未完成，请检查固定运行时与独立环境") from None
+        raise RuntimeError("DeepSeek 配置检查未完成，请检查 Node 与独立环境") from None
 
 
 def _check_node(executable, environment, cwd):
@@ -229,14 +215,12 @@ def login(manager, settings, release=None):
     selected = release or manager.current()
     if not selected:
         raise ValueError("DeepSeek 初始化需要已发布版本，请先运行 bridgectl publish 并指定 --release")
-    reference = manager.verify(selected) / "libexec/deepseek/dsh"
     if settings.get("deepseekBinary"):
         binary = Path(settings["deepseekBinary"])
-        _controlled_override(binary, reference)
     else:
-        binary = reference
+        binary = manager.verify(selected) / "libexec/deepseek/dsh"
     if not binary.is_file() or not os.access(binary, os.X_OK):
-        raise ValueError("发布版本缺少 DeepSeek 固定运行时，请重新构建并发布")
+        raise ValueError("DeepSeek 启动命令不可执行：请检查系统 dsh 安装，或重新构建并发布受控 wrapper")
     if _configured(binary, environment, launch):
         return
     if not sys.stdin.isatty():

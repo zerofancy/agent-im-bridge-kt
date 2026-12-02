@@ -76,20 +76,6 @@ data class RuntimeEnvironment(val root: Path, val name: String, val release: Str
                 )
             }
             BackendId.DEEPSEEK -> {
-                if (s.string("deepseekBinary") != null) {
-                    val candidate = Path.of(options.deepseekBinary).toRealPath()
-                    val installed = releaseDirectory.resolve("libexec/deepseek/dsh")
-                    require(
-                        candidate.fileName.toString() == "dsh" &&
-                            Files.isRegularFile(
-                                candidate.parent.resolve("runtime/runtime-manifest.json")
-                            ) &&
-                            Files.isRegularFile(installed) &&
-                            Files.mismatch(candidate, installed) == -1L
-                    ) {
-                        "DeepSeek DEV 覆盖必须使用与当前发布版本相同的受控 wrapper，不能直接运行系统 CLI"
-                    }
-                }
                 BackendSpec(
                     id,
                     options.deepseekBinary,

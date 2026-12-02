@@ -40,7 +40,7 @@ Codex、Traex、OpenCode、Doubao、DeepSeek Harness 的选择、独立认证与
 
 ### DeepSeek Harness
 
-使用固定版本 `0.2.2-rc.1` 的 Harness ACP 后端，配置示例：
+使用设备系统已安装的 Harness ACP 后端（dsh），需先自行安装 Node ≥24.9.0 与 dsh；配置示例：
 
 ```json
 "backend": "deepseek",
@@ -68,7 +68,7 @@ ChatGPT-6.1 Sol 的配置如下，后端仍为 DeepSeek Harness，由其 `openai
 
 API Key 向导会在交互终端显示完整的本地临时登录网址及 SSH 端口转发提示。远程使用时先将显示的端口转发到本机，再用完整网址打开；其中的临时 token 是启动认证所需，不要将网址写入服务日志或发到聊天中。配置入口始终只绑定回环地址，完成或取消后关闭自有进程。
 
-发行包包含锁定的 CLI 依赖、受控 profile 和 Bridge 策略插件；构建分发时会准备 npm 依赖，需要 Node/npm 和依赖源访问。正式环境从当前不可变 release 的 `libexec/deepseek/dsh` 启动，不使用系统 PATH 中的旧 `dsh`、桌面服务或 npx 缓存。仅 DEV/隔离兼容性测试允许设置绝对 `deepseekBinary`，且必须是与当前发布版本一致、带完整校验清单的受控 wrapper，不能直接指向普通 `dsh`；PROD 禁止此覆盖。升级回滚会同时切换 CLI 和策略插件。
+发行包只包含受控 wrapper、profile 补丁和 Bridge helper 插件；dsh 及其 npm 依赖、Codex 由部署设备自行安装（Node ≥24.9.0），Bridge 运行时从 PATH 或 `BRIDGE_DEEPSEEK_CLI` 显式绝对路径解析系统 dsh，不内置固定版本、锁文件或完整性清单。默认从当前不可变 release 的 `libexec/deepseek/dsh` wrapper 启动，wrapper 完成环境裁剪、profile 校验后转发到系统 dsh；仅 DEV/隔离兼容性测试允许设置绝对 `deepseekBinary` 指向可执行 CLI，PROD 禁止此覆盖。升级回滚只切换 Bridge wrapper 与策略插件，系统 dsh 版本由设备侧自行管理。
 
 支持 `read-only`、`workspace-write`、`danger-full-access`，策略插件在创建、恢复和执行前强制本机选择，审批为 `never`。受限模式需要可用并满足要求的本地沙箱，插件缺失或沙箱失败会拒绝执行，不自动放宽。平台实际可用性需按测试记录判断；网络访问不受文件写入模式限制。
 
@@ -89,9 +89,9 @@ DSH 内可启用原生 Codex 子智能体；父会话与主模型仍由 DSH 执�
 
 默认关闭，修改后重启生效。原生模型的源码缺省值为 `gpt-6-astra`；上述示例选择 `gpt-5.6-sol`。当前仅 `danger-full-access` 提供该工具；只读、工作区写模式不注册原生提供方，运行前的策略守卫也会拒绝调用。原生模型单独配置，不随 DSH 主模型切换；固定原生版本当前不支持 DSH 主模型的 `gpt-6.1-sol` ID。可以向 DSH 发送“用 Codex 审查当前项目，并汇总发现的问题”。每次委派使用全新临时 Codex 线程，不续接子任务上下文；父会话保留任务结果。
 
-Codex 使用同一环境的 `codexHome`（默认 `backend/codex`）原生登录，独立于 DSH 的 ChatGPT OAuth grant。将 `CODEX_HOME` 显式设置为该目录后运行 `codex login` / `codex login status`；也可使用发布快照内 `runtime/node_modules/@openai/codex/bin/codex.js` 的固定 CLI。不会复制桌面或其他环境凭据；启用时拒绝与桌面 `~/.codex`、工作目录、DSH 状态或其他后端目录重叠。
+Codex 使用同一环境的 `codexHome`（默认 `backend/codex`）原生登录，独立于 DSH 的 ChatGPT OAuth grant。将 `CODEX_HOME` 显式设置为该目录后运行 `codex login` / `codex login status`；Codex CLI 同样使用设备系统已安装版本。不会复制桌面或其他环境凭据；启用时拒绝与桌面 `~/.codex`、工作目录、DSH 状态或其他后端目录重叠。
 
-发行包固定官方子智能体插件 `0.2.2-rc.1` 与 Codex `0.153.4`，包含当前平台 native 可执行文件并校验完整性，不回退系统 PATH。Bridge 生命周期适配会先发原生中断，等待对应轮次终态后才关闭输入并回收空闲子进程；连接失效且仍存活时保持占用。整体 Bridge 退出仍按 5 秒期限清理自有进程树。原生 Codex 的推理与工具过程不透传为父会话正文。
+子智能体插件与 Codex 来自设备系统安装，Bridge 不固定其版本、不打包平台 native 可执行文件，也不回退或锁定系统 PATH 之外的制品。Bridge 生命周期适配会先发原生中断，等待对应轮次终态后才关闭输入并回收空闲子进程；连接失效且仍存活时保持占用。整体 Bridge 退出仍按 5 秒期限清理自有进程树。原生 Codex 的推理与工具过程不透传为父会话正文。
 
 ### Doubao
 

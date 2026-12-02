@@ -1,15 +1,19 @@
-"""Controlled DeepSeek launch, with no implicit downloads or user plugin layers."""
+"""Controlled DeepSeek launch, with no implicit downloads or user plugin layers.
+
+The dsh CLI itself is resolved from the host installation (PATH or an explicit
+absolute path); only the Bridge control wrapper, patches and helper plugins are
+shipped inside the release snapshot.
+"""
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 
-VERSION = "0.2.2-rc.1"
 MODES = {"read-only", "workspace-write", "danger-full-access"}
 SYSTEM_ENV = {
     "PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "TERM", "DISPLAY",
@@ -18,21 +22,10 @@ SYSTEM_ENV = {
     "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "http_proxy", "https_proxy",
     "all_proxy", "no_proxy", "SSL_CERT_FILE", "SSL_CERT_DIR",
 }
-SUPPORT_FILES = ("dsh", "launcher.py", "bridge.patch.yml", "bridge-policy.mjs", "policy-core.mjs",
-                 "auth-status.mjs", "auth-core.mjs", "auth.patch.yml", "oauth-login.mjs",
-                 "bridge-codex.mjs", "codex-lifecycle.mjs")
 
 
 class LaunchError(Exception):
     pass
-
-
-def digest(path: Path) -> str:
-    value = hashlib.sha256()
-    with path.open("rb") as source:
-        for chunk in iter(lambda: source.read(1024 * 1024), b""):
-            value.update(chunk)
-    return value.hexdigest()
 
 
 def read_json(path: Path):
@@ -45,39 +38,25 @@ def read_json(path: Path):
         raise LaunchError("BRIDGE_DEEPSEEK_MANIFEST_UNREADABLE") from error
 
 
-def runtime_files(root: Path) -> dict:
-    entries = {}
-    for base, directories, files in os.walk(root, followlinks=False):
-        for name in list(directories) + files:
-            path = Path(base) / name
-            relative = path.relative_to(root).as_posix()
-            if relative == "runtime-manifest.json":
-                continue
-            if path.is_symlink():
-                try:
-                    path.resolve(strict=True).relative_to(root.resolve())
-                except (OSError, ValueError) as error:
-                    raise LaunchError("BRIDGE_DEEPSEEK_RUNTIME_LINK_ESCAPE") from error
-                entries[relative] = {"link": os.readlink(path)}
-            elif path.is_file():
-                entries[relative] = {"sha256": digest(path)}
-    return entries
+def _package_root(script: Path) -> Path | None:
+    """Locate the installed npm package root that owns the dsh entry script."""
+    candidate = script.parent
+    while candidate != candidate.parent:
+        if (candidate / "package.json").is_file():
+            return candidate
+        candidate = candidate.parent
+    return None
 
 
-def verify_runtime(base: Path) -> Path:
-    root = base / "runtime"
-    manifest = read_json(root / "runtime-manifest.json")
-    if manifest.get("version") != VERSION or manifest.get("schema") != 1:
-        raise LaunchError("BRIDGE_DEEPSEEK_UNSUPPORTED_RUNTIME")
-    if runtime_files(root) != manifest.get("files"):
-        raise LaunchError("BRIDGE_DEEPSEEK_RUNTIME_INTEGRITY_FAILED")
-    if {name: digest(base / name) for name in SUPPORT_FILES} != manifest.get("supportFiles"):
-        raise LaunchError("BRIDGE_DEEPSEEK_POLICY_INTEGRITY_FAILED")
-    cli = root / "node_modules/@deepseek-ai/dsh/lib/bin.js"
-    package = read_json(cli.parent.parent / "package.json")
-    if package.get("version") != VERSION or not cli.is_file():
-        raise LaunchError("BRIDGE_DEEPSEEK_CLI_VERSION_MISMATCH")
-    return cli
+def resolve_cli(env: dict) -> tuple[Path, Path | None]:
+    """Resolve the host-installed dsh CLI; no pinned version or manifest check."""
+    raw = env.get("BRIDGE_DEEPSEEK_CLI") or shutil.which("dsh") or ""
+    candidate = Path(raw)
+    if not raw or not candidate.is_absolute() or not candidate.is_file() \
+            or not os.access(candidate, os.X_OK):
+        raise LaunchError("BRIDGE_DEEPSEEK_CLI_MISSING")
+    cli = candidate.resolve()
+    return cli, _package_root(cli)
 
 
 def node_path(env: dict) -> Path:
@@ -172,15 +151,17 @@ def main(arguments=None) -> int:
     args = list(sys.argv[1:] if arguments is None else arguments)
     try:
         base = Path(__file__).resolve().parent
-        cli = verify_runtime(base)
         env = controlled_environment(os.environ)
         node = node_path(env)
+        cli, package_root = resolve_cli(os.environ)
+        if package_root is not None:
+            env["BRIDGE_DEEPSEEK_PACKAGE_ROOT"] = str(package_root)
         if (Path.cwd() / ".env").exists() or (Path.cwd() / ".env").is_symlink():
             raise LaunchError("BRIDGE_DEEPSEEK_LAUNCH_DOTENV_REJECTED")
         home = Path(env["DSH_HOME"])
         if args == ["--version"]:
-            print(VERSION)
-            return 0
+            os.execve(str(node), [str(node), str(cli), "--version"], env)
+            return 1
         if args == ["--bridge-auth-status"]:
             validate_profiles(home, "acp")
             result = subprocess.run([str(node), str(base / "auth-status.mjs")], cwd=Path.cwd(), env=env,

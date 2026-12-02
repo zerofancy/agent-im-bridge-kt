@@ -376,28 +376,28 @@ class DeepSeekSetupTests(unittest.TestCase):
         verify.assert_called_once_with("r-pinned")
         current.assert_not_called()
 
-    def test_dev_override_rejects_raw_cli_even_when_it_claims_a_compatible_version(self):
+    def test_dev_override_uses_configured_executable_cli(self):
         raw = self.root / "external/dsh"
-        (raw.parent / "runtime").mkdir(parents=True)
-        raw.write_text("#!/bin/sh\necho 0.2.2-rc.1\n")
+        raw.parent.mkdir(parents=True)
+        raw.write_text("#!/bin/sh\necho dsh\n")
         raw.chmod(0o755)
-        (raw.parent / "runtime/runtime-manifest.json").write_text("{}")
         self.settings["deepseekBinary"] = str(raw)
         calls = []
+
         def invoke(argv, **kwargs):
             calls.append(argv)
-            return SimpleNamespace(returncode=0, stdout="v25.9.0")
-        with self.assertRaisesRegex(ValueError, "受控 wrapper"):
-            self.run_login(invoke)
-        self.assertEqual([[str(self.node), "--version"]], calls)
+            if argv[-1] == "--version":
+                return SimpleNamespace(returncode=0, stdout="v25.9.0")
+            return self.status()
 
-    def test_dev_override_requires_an_immutable_runtime_manifest(self):
-        with self.assertRaisesRegex(ValueError, "固定运行清单"):
-            setup.validate_configuration(self.manager, dict(self.settings, deepseekBinary=str(self.binary)), {"backend": "deepseek"})
-        manifest = self.binary.parent / "runtime/runtime-manifest.json"
-        manifest.parent.mkdir()
-        manifest.write_text("{}")
-        setup.validate_configuration(self.manager, dict(self.settings, deepseekBinary=str(self.binary)), {"backend": "deepseek"})
+        self.run_login(invoke)
+        self.assertEqual([[str(self.node), "--version"], [str(raw), "--bridge-auth-status"]], calls)
+
+    def test_configured_binary_must_be_an_executable_absolute_path(self):
+        relative = self.root / "external/dsh"
+        self.settings["deepseekBinary"] = str(relative)
+        with self.assertRaisesRegex(ValueError, "可执行的绝对路径"):
+            setup.validate_configuration(self.manager, self.settings, {"backend": "deepseek"})
 
     def test_existing_environment_without_current_release_publishes_before_login(self):
         service = Mock()
@@ -420,18 +420,16 @@ class DeepSeekSetupTests(unittest.TestCase):
                 publish.assert_called_once()
                 login.assert_called_once_with("r-pinned")
 
-    def test_publish_manifest_covers_cli_and_policy_and_detects_tampering(self):
+    def test_publish_manifest_covers_policy_and_detects_tampering(self):
         distribution = self.root / "distribution"
         (distribution / "lib").mkdir(parents=True)
         (distribution / "lib/agent-im-bridge-kt.jar").write_bytes(b"jar")
-        runtime = distribution / "libexec/deepseek/runtime"
-        runtime.mkdir(parents=True)
-        (runtime / "cli.js").write_text("cli")
-        (runtime.parent / "bridge-policy.mjs").write_text("policy")
+        policy = distribution / "libexec/deepseek/bridge-policy.mjs"
+        policy.parent.mkdir(parents=True)
+        policy.write_text("policy")
         release = self.manager.publish(distribution)
         snapshot = self.manager.verify(release)
         manifest = read(snapshot / "manifest.json")
-        self.assertIn("libexec/deepseek/runtime/cli.js", manifest["files"])
         self.assertIn("libexec/deepseek/bridge-policy.mjs", manifest["files"])
         policy = snapshot / "libexec/deepseek/bridge-policy.mjs"
         policy.chmod(0o600)

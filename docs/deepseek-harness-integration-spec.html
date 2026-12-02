@@ -90,7 +90,7 @@ session/resume（另一 cwd）→ -32602，拒绝
 <li><code>DeepSeekHarnessRunner</code> 实现 <code>ManagedAgentRunner</code> 和 <code>AgentSessionController</code>。工厂显式分支到该后端，不能落入 app-server 的默认分支。</li>
 <li>每个 Bridge 实例持有一个独立 ACP 进程。公共 stdout/stderr 读取器归 Runner 生命周期，单聊天停止不取消公共读取器；RPC 按 id 匹配，update 按 sessionId 路由。</li>
 <li>NDJSON 双向读写；单个写入队列保证帧不交错。使用结构化协程、Mutex/Channel 与 Dispatchers.IO；不阻塞协程等待 Future，不在调度锁内做外部 I/O。</li>
-<li>初始化校验 ACP v1、agent 名称及 list/resume/close 能力；启动时另校验 CLI 发行版本、安装清单及受控 profile。<code>healthy()</code> 用有界的无模型控制请求和进程状态检查，不创建模型轮次。</li>
+<li>初始化校验 ACP v1、agent 名称及 list/resume/close 能力；启动时校验受控 profile 与可执行系统 CLI。<code>healthy()</code> 用有界的无模型控制请求和进程状态检查，不创建模型轮次。</li>
 <li>每个会话最多一个 prompt 在途。全局并发配额仍由 Bridge 管；Harness 既有内部工具并行不等同于新增聊天槽位。</li>
 </ul>
 <h3>每轮关闭运行作用域，保留持久会话</h3>
@@ -125,8 +125,8 @@ session/resume（另一 cwd）→ -32602，拒绝
 <p><code>BackendId.DEEPSEEK</code> 的配置值固定为 <code>deepseek</code>，展示名 <code>DeepSeek Harness</code>。缺省 backend 的旧配置继续使用 Codex。新增对应内部 RunOptions/解析支持，沿用现有“后端配置决定选型、指定 binary 不切后端”的规则。</p>
 <ul>
 <li><code>deepseekProvider/Model</code> 是新会话的初始默认值；恢复会话保留其持久化模型选择。修改默认模型后重启，再 <code>/new</code> 使用新模型。V1 无聊天内模型切换或 Traex 档位策略；缺少精确 route 就明确失败，不静默换模型。</li>
-<li>正式环境默认从当前真实 <code>releaseDirectory/libexec/deepseek/</code> 解析 wrapper、CLI、profile 与策略插件，runtime.json 无需写 binary。wrapper 用绝对 Node 路径启动固定 CLI；向导将解释器路径记为 <code>deepseekNode</code>。<code>deepseekBinary</code> 仅供 DEV/兼容性测试覆盖，必须是与当前 release 一致、带完整性清单的受控 wrapper，普通 CLI 不能绕过策略。禁止守护进程运行 npx 自动下载、引用临时 AppImage 挂载路径、current 链接或可变构建目录。</li>
-<li>首次支持版本固定为 <code>0.2.2-rc.1</code>；依赖安装使用锁文件/安装清单。Gradle distribution 明确包含 CLI 及其运行依赖、wrapper、profile 和策略插件，publish manifest 覆盖这些文件。回滚解析目标 release 的完整组合，不能继续引用新版 wrapper。后续版本通过同一协议契约测试后再加入支持范围。</li>
+<li>正式环境默认从当前真实 <code>releaseDirectory/libexec/deepseek/</code> 解析受控 wrapper、profile 与策略插件，runtime.json 无需写 binary。wrapper 完成环境裁剪与 profile 校验后，用绝对 Node 路径启动设备系统已安装的 dsh CLI；向导将解释器路径记为 <code>deepseekNode</code>。<code>deepseekBinary</code> 仅供 DEV/兼容性测试覆盖，必须是可执行的绝对路径；PROD 禁止此覆盖。禁止守护进程运行 npx 自动下载、引用临时 AppImage 挂载路径、current 链接或可变构建目录。</li>
+<li>dsh 及其运行依赖、Codex 由部署设备自行安装，Bridge 不固定版本、不内置锁文件或完整性清单。Gradle distribution 只包含 wrapper、profile 和策略插件，publish manifest 覆盖这些 Bridge 文件。回滚解析目标 release 的 wrapper 与策略插件组合；系统 CLI 版本由设备侧自行管理。</li>
 <li><code>deepseekHome</code> 默认本环境 <code>backend/deepseek</code>，设置为子进程 <code>DSH_HOME</code>。会话、凭证、settings、profile、锁及附件与其他环境和桌面 <code>~/.dsh</code> 隔离；目录重叠检查覆盖真实祖先和符号链接。</li>
 <li>进程 cwd 固定为本环境专用 <code>backend/deepseek-launch</code> 目录，不是聊天 cwd，也不是 JVM 隐式 cwd；每次 new/resume 另传聊天绝对 cwd。相对 patch、CLI、状态路径均按明确基准解析，传给子进程前转为绝对路径。</li>
 <li>子进程采用业务需要的环境白名单；去除外部 DSH_* 配置、供应商 Key/endpoint 和 Node 注入变量，再显式设置本环境 DSH_HOME、临时目录及 <code>DSH_TELEMETRY_DISABLED=1</code>。固定进程 cwd 避免 Harness 从聊天项目 <code>.env</code> 意外获取认证；专用 launch 目录不能含隐式 <code>.env</code>。</li>
@@ -139,8 +139,8 @@ session/resume（另一 cwd）→ -32602，拒绝
 <tr><td><code>deepseekCodexModel</code></td><td><code>gpt-6-astra</code>。独立指定原生子任务模型，不修改或自动复制父会话的 <code>deepseekModel</code>。必须是原生 Codex 实际支持的模型。</td></tr>
 <tr><td><code>runtime.json: codexHome</code></td><td>复用当前环境独立的 <code>backend/codex</code> 默认路径，可显式配置独立绝对目录。启用时拒绝与桌面 <code>~/.codex</code>、workspace、DSH home/启动目录、其他后端、另一个环境及 releases 的重叠，包含祖先、后代和符号链接。</td></tr>
 </table></div>
-<p>环境由 Bridge 显式传递 <code>BRIDGE_DEEPSEEK_CODEX_HOME/MODEL/ENABLED</code>，受控 wrapper 再次核验权限与路径。原生 provider 只将本环境目录作为 <code>CODEX_HOME</code>，不继承调用者的桌面或 PROD 状态。原生 Codex 登录独立于父模型的 Harness OAuth grant：使用本环境 <code>CODEX_HOME</code> 和发布快照内固定 CLI，在前台完成 login/status；不复制授权材料，守护启动不触发交互登录。</p>
-<p>发布依赖固定为 DSH/provider <code>0.2.2-rc.1</code> 与原生 Codex <code>0.153.4</code>，平台 native 可执行文件包含在不可变快照和完整性清单中，不回退系统 PATH。当前用户 DEV 选择的原生模型是 <code>gpt-5.6-sol</code>，父模型保持 <code>openai-codex/gpt-6.1-sol</code>；这是 DEV 的本机覆盖，源码默认仍为 <code>gpt-6-astra</code>。固定原生版本的 ChatGPT 模型列表与 DSH 父路由不同，不能因父模型可用便假设同名原生模型也可用。</p>
+<p>环境由 Bridge 显式传递 <code>BRIDGE_DEEPSEEK_CODEX_HOME/MODEL/ENABLED</code>，受控 wrapper 再次核验权限与路径。原生 provider 只将本环境目录作为 <code>CODEX_HOME</code>，不继承调用者的桌面或 PROD 状态。原生 Codex 登录独立于父模型的 Harness OAuth grant：使用本环境 <code>CODEX_HOME</code> 和设备系统已安装的 Codex CLI，在前台完成 login/status；不复制授权材料，守护启动不触发交互登录。</p>
+<p>DSH/provider 与原生 Codex 均使用设备系统安装版本，Bridge 不打包平台 native 可执行文件，不做版本或完整性锁定，也不引用系统 PATH 之外的制品。当前用户 DEV 选择的原生模型是 <code>gpt-5.6-sol</code>，父模型保持 <code>openai-codex/gpt-6.1-sol</code>；这是 DEV 的本机覆盖，源码默认仍为 <code>gpt-6-astra</code>。原生模型的可用列表与 DSH 父路由不同，不能因父模型可用便假设同名原生模型也可用。</p>
 <pre>// 当前 DEV 的相关本机选择；不含凭据
 {
   "backend": "deepseek",
@@ -152,7 +152,7 @@ session/resume（另一 cwd）→ -32602，拒绝
 }</pre>
 <p class="note">真实 DSH 委派已验证：父模型 <code>gpt-6.1-sol</code> 恰好调用一次 <code>subagent_codex</code>，原生 <code>gpt-5.6-sol</code> 返回结果，父会话输出精确预期标记并以 <code>end_turn</code> 完成，stderr 为 0。DEV 已成功发布 <code>r-4aab244b216f943c539e</code>，连接正常且未处于 draining；最终 RuntimeSmoke 已通过安装后的真实 wrapper 权限与恢复回归。</p>
 <h3>认证与首次向导</h3>
-<p><code>bridgectl dev/init</code> 在前台选择 DeepSeek，检测固定 CLI 与 Node，创建独立目录。DeepSeek API Key 使用回环地址上的独立 Harness Web 配置入口；ChatGPT OAuth 通过官方 authorization flow 直接打开浏览器并写入本环境 credential store。向导自动准备路径，用户不需要手写配置或把 Key 贴进飞书。</p>
+<p><code>bridgectl dev/init</code> 在前台选择 DeepSeek，检测系统 dsh 与 Node，创建独立目录。DeepSeek API Key 使用回环地址上的独立 Harness Web 配置入口；ChatGPT OAuth 通过官方 authorization flow 直接打开浏览器并写入本环境 credential store。向导自动准备路径，用户不需要手写配置或把 Key 贴进飞书。</p>
 <p>支持本环境的 DeepSeek API Key，以及 <code>openai-codex</code> 的 ChatGPT OAuth 授权；后者已用 <code>gpt-6.1-sol</code> 完成 ACP 真实调用验证。认证状态通过官方 credential store 的描述接口检查，不读取授权 payload。不得复制桌面或 DEV 的凭证到 PROD；守护重启只检查已有配置，不交互、不覆盖损坏配置。ACP authenticate 成功不等于模型登录成功。</p>
 <p>本环境凭证由 Harness credential store 管理，Bridge 只检查是否配置、来源和可写性，不记录值。Harness 本地凭证文件与模型工具属于同一 OS 用户，这种目录隔离不提供凭证对 Agent 的保密边界。<a href="https://github.com/deepseek-ai/deepseek-harness/blob/66491b05e3f05ad35bcdd4f6cd7ed26041d9e3db/packages/credentials/credentials-local/README.md#where-keys-come-from">凭证优先级</a></p>
 </section>
@@ -240,9 +240,9 @@ session/resume（另一 cwd）→ -32602，拒绝
 <tr><td>AgentRunner.kt / backend/</td><td>工厂分支；新增 Runner、ACP Client、Session adapter、提交状态帮助函数、事件归约与独立清理。复用现有接口，不修改其他协议实现。</td></tr>
 <tr><td>storage/ConfigStore.kt / DevRegistration.kt / InstanceConfigCardController.kt</td><td>合法配置、默认模型、三种权限支持门槛、前台选择与配置卡后端选项；重启生效。</td></tr>
 <tr><td>storage/SessionStore.kt / SessionControlService.kt / GroupConversationService.kt</td><td>统一 UUID 规则及恢复能力；显式禁止无法核实的外部导入；保持现有原子绑定与新群语义。</td></tr>
-<tr><td>deployment/bridgectl.py / deployment/launcher.py</td><td>CLI 与 Node 检测、版本清单、前台独立认证、目录管理、环境过滤、守护启动及发布快照依赖；新增部署测试。</td></tr>
-<tr><td>拟新增 deployment/deepseek/</td><td>受控 profile/patch、Bridge policy 插件及锁定依赖、构建/打包与契约测试。运行策略配置由环境生成，代码来自不可变发布快照。</td></tr>
-<tr><td>build.gradle.kts / 发布清单</td><td>明确组装并安装 CLI 运行依赖、profile、wrapper 与策略插件到 distribution/libexec/deepseek；当前仅复制 Python 文件的规则必须扩展。publish manifest 覆盖所有新增文件，启动与 rollback 按真实 releaseDirectory 解析。</td></tr>
+<tr><td>deployment/bridgectl.py / deployment/launcher.py</td><td>系统 dsh 与 Node 检测、前台独立认证、目录管理、环境过滤、守护启动；新增部署测试。</td></tr>
+<tr><td>拟新增 deployment/deepseek/</td><td>受控 profile/patch、Bridge policy 插件与 helper；dsh 运行依赖由设备系统安装提供，不打入快照。运行策略配置由环境生成，代码来自不可变发布快照。</td></tr>
+<tr><td>build.gradle.kts / 发布清单</td><td>组装 profile、wrapper 与策略插件到 distribution/libexec/deepseek；不打包 CLI 运行依赖。publish manifest 覆盖快照内 Bridge 文件，启动与 rollback 按真实 releaseDirectory 解析。</td></tr>
 <tr><td>测试与文档</td><td>新后端 Runner/Session/Event/Policy 测试，扩展后端/会话/配置/部署覆盖，更新 backend-configuration、testing-guide 与 README。</td></tr>
 </table></div>
 <p class="small">Kotlin 路径前缀均为 <code>src/main/kotlin/top/ntutn/agent/bridge/</code>。Android/桌面主要展示后端文本，当前未发现需要新增后端枚举的客户端选择器；实施时仍检查状态及错误文案。</p>
@@ -258,9 +258,9 @@ session/resume（另一 cwd）→ -32602，拒绝
 <tr><td>自主工作与清理</td><td>取消终态之后晚到子 Agent 消息、正常终态之后后台活动、close/flush 失败、运行身份竞争；必须确认 close 隔离后代且不会关闭其他聊天，整体退出 5 秒兜底清理只触及自己的进程树。</td></tr>
 <tr><td>权限（阻断上线）</td><td>fresh 与 resumed full→read-only、read-only→workspace-write；文件工具与 shell/子进程分别做项目内/外写入、symlink 和共享 Git 目录测试；恶意升级请求拒绝；子 Agent 继承；插件缺失和沙箱失效均拒绝；默认配置不被历史 preset 覆盖。</td></tr>
 <tr><td>正文与展示</td><td>多助手消息、多个文本块、工具前文字、只有工具/推理/图片、max_tokens、取消、迟到块和 messageId 异常；最终回复不含推理/工具结果，飞书和 Telegram 停止状态一致。</td></tr>
-<tr><td>部署与隔离</td><td>DEV/PROD 路径及锁不重叠、清理继承 Key 和 DSH/Node 注入、显式 cwd、独立认证流程、守护无交互、固定依赖制品与版本拒绝、publish/deploy/rollback 后 CLI 与策略插件仍匹配。</td></tr>
+<tr><td>部署与隔离</td><td>DEV/PROD 路径及锁不重叠、清理继承 Key 和 DSH/Node 注入、显式 cwd、独立认证流程、守护无交互、系统 CLI 可执行校验、publish/deploy/rollback 后 wrapper 与策略插件仍匹配。</td></tr>
 <tr><td>真实 CLI、模拟模型</td><td>临时 DSH_HOME + upstream keyless fixture/本地假供应商验证 ACP prompt、cancel、close、跨进程恢复与输出顺序；不读取账号或访问收费模型，纳入兼容性门禁。</td></tr>
-<tr><td>原生 Codex 子智能体</td><td>默认关闭、独立子模型与 CODEX_HOME；只有 full-access 开放工具；受限模式关闭且不放宽权限；固定 provider/native 版本及制品校验；一次性子任务真实写文件；原生 interrupt → 匹配终态 → 清理的顺序；并发兄弟任务不受影响。父模型→subagent_codex→原生任务→父回复的真实链路需独立验收。</td></tr>
+<tr><td>原生 Codex 子智能体</td><td>默认关闭、独立子模型与 CODEX_HOME；只有 full-access 开放工具；受限模式关闭且不放宽权限；provider/native 版本使用设备系统安装版本；一次性子任务真实写文件；原生 interrupt → 匹配终态 → 清理的顺序；并发兄弟任务不受影响。父模型→subagent_codex→原生任务→父回复的真实链路需独立验收。</td></tr>
 <tr><td>真实模型与通道</td><td>仅显式 <code>DEEPSEEK_LIVE_TEST=1</code>，使用独立 DEV 认证和临时项目做至少两轮续聊、重启恢复、工具调用、原生停止；飞书私聊/群 @、Telegram 回归。额度失败需有脱敏分类；不在 PROD 注入故障。</td></tr>
 </table></div>
 <p>实现完成必须运行 <code>./gradlew test installDist</code>、策略插件的离线检查及 <code>python3 scripts/check_file_lines.py</code>。运行旧式 build/install 实例时先停止；快照实例构建可并行，升级仅用 <code>bridgectl publish/deploy</code>。DEV 的发布与部署验证结果见第 12 节。</p>

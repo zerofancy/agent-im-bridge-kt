@@ -36,7 +36,7 @@ class LauncherAuthenticationTest(unittest.TestCase):
     def test_login_uses_only_owned_web_overlay_and_loopback(self):
         deepseek = {**self.environment, "BRIDGE_DEEPSEEK_PROVIDER": "deepseek-official",
                     "BRIDGE_DEEPSEEK_MODEL": "deepseek-v4-flash"}
-        with patch.object(launcher, "verify_runtime", return_value=Path("/snapshot/cli.js")), \
+        with patch.object(launcher, "resolve_cli", return_value=(Path("/snapshot/cli.js"), None)), \
                 patch.object(launcher, "controlled_environment", return_value=deepseek), \
                 patch.object(launcher, "node_path", return_value=Path("/absolute/node")), \
                 patch.object(launcher, "validate_profiles") as validate, \
@@ -56,7 +56,7 @@ class LauncherAuthenticationTest(unittest.TestCase):
             "configured": True, "writable": True, "kind": "grant", "payload": "must not escape",
         }))
         output = io.StringIO()
-        with patch.object(launcher, "verify_runtime", return_value=Path("/snapshot/cli.js")), \
+        with patch.object(launcher, "resolve_cli", return_value=(Path("/snapshot/cli.js"), None)), \
                 patch.object(launcher, "controlled_environment", return_value=self.environment), \
                 patch.object(launcher, "node_path", return_value=Path("/absolute/node")), \
                 patch.object(launcher, "validate_profiles"), \
@@ -68,7 +68,7 @@ class LauncherAuthenticationTest(unittest.TestCase):
         self.assertEqual(run.call_args.kwargs["cwd"], Path.cwd())
 
     def test_login_can_leave_browser_opening_to_the_foreground_controller(self):
-        with patch.object(launcher, "verify_runtime", return_value=Path("/snapshot/cli.js")), \
+        with patch.object(launcher, "resolve_cli", return_value=(Path("/snapshot/cli.js"), None)), \
                 patch.object(launcher, "controlled_environment", return_value=self.environment), \
                 patch.object(launcher, "node_path", return_value=Path("/absolute/node")), \
                 patch.object(launcher, "validate_profiles"), \
@@ -78,7 +78,7 @@ class LauncherAuthenticationTest(unittest.TestCase):
         self.assertEqual(Path(execute.call_args.args[1][1]).name, "oauth-login.mjs")
 
     def test_oauth_check_uses_authorization_helper_without_opening_web(self):
-        with patch.object(launcher, "verify_runtime", return_value=Path("/snapshot/cli.js")), \
+        with patch.object(launcher, "resolve_cli", return_value=(Path("/snapshot/cli.js"), None)), \
                 patch.object(launcher, "controlled_environment", return_value=self.environment), \
                 patch.object(launcher, "node_path", return_value=Path("/absolute/node")), \
                 patch.object(launcher, "validate_profiles") as validate, \

@@ -62,8 +62,6 @@ class DeepSeekLiveTest {
         val launch = requiredPath("DEEPSEEK_TEST_LAUNCH_DIR", directory = true)
         val workspace = requiredPath("DEEPSEEK_TEST_WORKSPACE", directory = true)
         val node = requiredPath("DEEPSEEK_TEST_NODE", directory = false)
-        assertEquals("dsh", binary.fileName.toString(), "Use the controlled release wrapper")
-        assertTrue(Files.isRegularFile(binary.parent.resolve("runtime/runtime-manifest.json")))
         assertTrue(
             !overlaps(home, launch) && !overlaps(home, workspace) && !overlaps(launch, workspace)
         )

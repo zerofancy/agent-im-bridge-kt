@@ -1,10 +1,8 @@
-import { createRequire } from 'node:module';
-import { pathToFileURL } from 'node:url';
 import { configuredPolicy, installPolicy, probeSandbox } from './policy-core.mjs';
+import { loadSystem } from './runtime-resolve.mjs';
 
-const require = createRequire(new URL('./runtime/package.json', import.meta.url));
-const { setSandboxMode } = await import(pathToFileURL(require.resolve('@deepseek-ai/dsh-sandbox-policy')).href);
-const { setApprovalPolicy } = await import(pathToFileURL(require.resolve('@deepseek-ai/dsh-user-approval')).href);
+const { setSandboxMode } = await loadSystem('@deepseek-ai/dsh-sandbox-policy');
+const { setApprovalPolicy } = await loadSystem('@deepseek-ai/dsh-user-approval');
 
 export const name = 'bridge-deepseek-policy';
 export const inject = ['agents', 'sessions', 'sandbox', 'sandboxPolicy', 'approval', 'tools'];
