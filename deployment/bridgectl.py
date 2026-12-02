@@ -712,6 +712,7 @@ class Manager:
                         atomic(self.plist, self.launch_plist(self.label, args, self.directory / 'logs/bridge.log'))
                     atomic(self.deploydir / 'activated', {'release': job['target'], 'job': job_id})
                     state('succeeded')
+                    self.auto_prune()
                 if job['state'] == 'rolling-back': self.recover_old(job, state)
             except Exception as e:
                 if job['state'] in ('prepared', 'draining'):
@@ -806,7 +807,10 @@ class Manager:
             pass
         return 'unknown'
 
-    def prune(self):
+    # Snapshots older than this are reclaimed after a successful deployment.
+    AUTO_PRUNE_DAYS = 3
+
+    def prune(self, older_than_days=None):
         protected = set()
         for env in ('prod', 'dev'):
             dep = self.root / 'deployment' / env
@@ -820,14 +824,23 @@ class Manager:
             if alive(life.get('pid')): protected.add(life.get('release'))
         releases = sorted((self.root / 'releases').glob('r-*'), key=lambda p: p.stat().st_mtime, reverse=True)
         protected.update(p.name for p in releases[:3])
+        cutoff = None if older_than_days is None else time.time() - older_than_days * 86400
         removed = []
         for p in releases:
             if p.name in protected: continue
+            if cutoff is not None and p.stat().st_mtime >= cutoff: continue
             self.verify(p.name)
             for d in [p] + list(p.rglob('*')):
                 if d.is_dir(): d.chmod(0o700)
             shutil.rmtree(p); removed.append(p.name)
         return removed
+
+    def auto_prune(self):
+        """Best-effort stale snapshot reclaim; must not roll back a succeeded deployment."""
+        try:
+            self.prune(older_than_days=self.AUTO_PRUNE_DAYS)
+        except Exception:
+            pass
 
     def init(self, workspace, config_path, java, legacy=False):
         if any((self.directory / name).exists() for name in ('config.json', 'runtime.json')):
