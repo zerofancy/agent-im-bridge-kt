@@ -64,7 +64,7 @@ AGP 模型包含签名密码，因此签名启用时强制要求关闭 configura
 
 ## 应用内更新
 
-Android 1.2.0 起使用 [KMP Updater v0.3.0](https://github.com/zerofancy/kmp-updater/tree/v0.3.0)，
+Android 1.2.0 起接入 KMP Updater，当前使用 [v0.4.0](https://github.com/zerofancy/kmp-updater/tree/v0.4.0)，
 公开查询 `https://zp.ntutn.top` 中 `agent-im-bridge-kt` 的 Android / 当前架构 / apk 序列。
 本地版本取自 BuildConfig，与 APK manifest 同源；更新客户端不使用聊天登录凭据或发布 Token。
 
