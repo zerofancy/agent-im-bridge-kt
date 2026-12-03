@@ -5,6 +5,7 @@ internal fun validBackendSessionId(backend: BackendId, id: String): Boolean =
     when (backend) {
         BackendId.CODEX,
         BackendId.TRAEX,
+        BackendId.AGY,
         BackendId.DEEPSEEK -> {
             validSessionId(id)
         }

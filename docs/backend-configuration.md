@@ -2,11 +2,11 @@
 
 [返回项目首页](../README.md)
 
-Codex、Traex、OpenCode、Doubao、DeepSeek Harness 的选择、独立认证与启动参数。
+Codex、Traex、OpenCode、Doubao、DeepSeek Harness、AGY 的选择、认证与启动参数。
 
 ## 后端配置与启动参数
 
-编辑 `~/.agent-im-bridge-kt/environments/<环境>/config.json` 的 `backend` 字段，重启生效。支持小写 `codex`、`traex`、`opencode`、`doubao`、`deepseek`；缺少字段的旧配置沿用 Codex，首次绑定显式保存 `"backend": "codex"`。例如在原有飞书凭证字段之外设置：
+编辑 `~/.agent-im-bridge-kt/environments/<环境>/config.json` 的 `backend` 字段，重启生效。支持小写 `codex`、`traex`、`opencode`、`doubao`、`deepseek`、`agy`；缺少字段的旧配置沿用 Codex，首次绑定显式保存 `"backend": "codex"`。例如在原有飞书凭证字段之外设置：
 
 ```json
 "backend": "traex",
@@ -37,6 +37,32 @@ Codex、Traex、OpenCode、Doubao、DeepSeek Harness 的选择、独立认证与
 模型目录默认是该环境的 `backend/codex`、`backend/trae`、`backend/trae/cli`、`backend/opencode` 与 `backend/doubao`，可以通过 `codexHome`、`traeHome`、`traeCliHome`、`opencodeHome`、`doubaoHome` 显式配置。守护启动时清除调用者的模型目录环境变量，由 Bridge 为后端设置本环境路径。首次旧环境迁移会显式登记旧路径以保留模型登录与历史。
 
 后端只由机器人配置的 `backend` 字段决定；指定可执行文件不会切换后端。每个实例启动独立后端服务，失败不回退、不连接桌面端服务。任务没有自动超时，使用聊天 `/stop` 主动停止。访问模式只由该环境的 `sandboxMode` 决定，重启生效。
+
+### AGY（Antigravity CLI）
+
+AGY 使用设备已安装的 `agy acp --stdio --process-per-session`。Bridge 不下载、内置、固定或更新 AGY 二进制；只有当前配置 `backend=agy` 时才查找和启动 AGY，其他后端可在未安装 AGY 的设备上正常运行。
+
+AGY 原生登录与本机 Antigravity App、CLI、IDE 共享系统钥匙串。首次启用前须在本机明确允许共享原生账号；向导会询问，已有配置可设置：
+
+```json
+"backend": "agy",
+"sandboxMode": "danger-full-access",
+"agyAllowSharedAuth": true,
+"agyModel": "gemini-4-neon",
+"agyThoughtLevel": "high"
+```
+
+`agyAllowSharedAuth` 默认 false，未明确启用时拒绝使用 AGY；它只允许 AGY 原生账号共用，不允许共用机器人、Bridge 状态或会话绑定。Bridge 不复制凭据、不自动登录，也不调用可能清除其他产品授权的 logout。需要登录时先在设备前台终端运行 `agy` 完成原生登录；守护启动不触发交互授权。
+
+V1 仅支持 full-access；`plan` 和 AGY terminal sandbox 不能替代项目的只读/工作区写隔离，受限配置拒绝启动。交互式权限请求仅对当前运行会话返回 offered 的一次性许可；其他反向交互请求被拒绝，Agent 可用普通正文向用户提问。
+
+`runtime.json` 可设置 `agyBinary` 为已安装 CLI 的绝对路径；否则从已配置 PATH 查找 `agy`。`agyHome` 默认本环境的 `backend/agy`，文件状态通过 `--gemini-dir` 和 `--app-data-dir` 放在此目录，进程 cwd 单独设置为 `backend/agy-launch`。聊天 cwd 由 ACP new/resume 明确传入；所有 Bridge 文件状态和会话登记按 dev/prod 隔离，拒绝与桌面 `~/.gemini` 或工作目录重叠。
+
+每个实例拥有一个 ACP 前端，AGY 为会话管理 worker。文本分片拼接，思考与工具状态使用现有 COT，工具返回不进入最终答案。`/stop` 使用原生 cancel 并等待原 prompt 终态；停止或连接结果不明时持续占槽，不重放请求。每轮结束确认 close 后释放占用，下一轮恢复同一持久会话；整个 Bridge 退出才按统一预算清理自有进程树。
+
+`/new` 可创建空持久会话，随后沿用项目现有初始化轮次调度；`/resume` 仅允许当前聊天登记的会话。AGY 原生可能接受不同 cwd 的恢复，Bridge 通过独立登记拒绝这种切换。模型和思考强度从 ACP 实际选项读取并持久登记，恢复旧会话时重新应用原选择，修改默认配置只影响新会话。`agyModel` 使用 `configOptions` 的 model 选择值，如 `gemini-4-neon`；两项留空时采用创建会话时的原生默认值，支持的选项以本机 CLI 为准。
+
+离线测试覆盖协议路由、分片、停止、会话和配置恢复、目录校验与可选依赖检查。使用 `AGY_LIVE_TEST=1 ./gradlew :test --tests '*backend.AgyLiveTest'` 运行临时会话实测；使用本机原生登录，可能消耗模型额度。设计与原始调研见 [AGY 后端调研](agy-backend-research.md)。
 
 ### DeepSeek Harness
 

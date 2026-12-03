@@ -8,13 +8,14 @@ enum class BackendId(val configValue: String, val displayName: String) {
     TRAEX("traex", "Traex"),
     OPENCODE("opencode", "OpenCode"),
     DOUBAO("doubao", "Doubao"),
-    DEEPSEEK("deepseek", "DeepSeek Harness");
+    DEEPSEEK("deepseek", "DeepSeek Harness"),
+    AGY("agy", "Antigravity CLI");
 
     companion object {
         fun parse(value: String): BackendId =
             entries.firstOrNull { it.configValue == value }
                 ?: throw IllegalArgumentException(
-                    "backend 必须为 codex、traex、opencode、doubao 或 deepseek。"
+                    "backend 必须为 codex、traex、opencode、doubao、deepseek 或 agy。"
                 )
     }
 }
@@ -32,6 +33,7 @@ data class BackendSpec(
     val deepseekNode: String? = null,
     val deepseekLaunchDirectory: Path? = null,
     val deepseekCodexHome: Path? = null,
+    val agyLaunchDirectory: Path? = null,
 ) {
     val displayName: String
         get() = id.displayName
@@ -58,6 +60,9 @@ data class BackendSpec(
                 }
                 BackendId.DOUBAO -> {
                     mapOf("DOUBAO_CLI_NO_UPDATE_CHECK" to "1")
+                }
+                BackendId.AGY -> {
+                    emptyMap()
                 }
                 BackendId.DEEPSEEK -> {
                     mapOf(
@@ -143,6 +148,13 @@ data class BackendSpec(
                             "BRIDGE_DEEPSEEK_HOME",
                             userHome.resolve(".agent-im-bridge-kt/backend/deepseek"),
                         ),
+                    )
+                }
+                BackendId.AGY -> {
+                    BackendSpec(
+                        id,
+                        options.agyBinary,
+                        root("BRIDGE_AGY_HOME", userHome.resolve(".agent-im-bridge-kt/backend/agy")),
                     )
                 }
             }

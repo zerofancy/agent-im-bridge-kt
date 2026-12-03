@@ -65,6 +65,7 @@ distributions {
                     "deployment/state_files.py",
                     "deployment/model_setup.py",
                     "deployment/deepseek_setup.py",
+                    "deployment/agy_setup.py",
                 )
             ) {
                 into("libexec")
@@ -151,6 +152,13 @@ val deepSeekLauncherTest by
 tasks.test { dependsOn(deepSeekLauncherTest) }
 
 tasks.named<Sync>("installDist") {
+    doLast {
+        require(
+            destinationDir.walkTopDown().none { it.isFile && it.name in setOf("agy", "agy.exe") }
+        ) {
+            "AGY 必须复用设备已安装版本，不能包含在 Bridge 产物中"
+        }
+    }
     doFirst {
         require(
             destinationDir.canonicalFile

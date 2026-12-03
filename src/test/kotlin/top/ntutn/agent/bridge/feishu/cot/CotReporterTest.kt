@@ -139,6 +139,7 @@ class CotReporterTest {
         reporter.close()
         assertEquals("queue_overflow", runtime.failure.value)
         assertEquals(1, api.events.count { it.string("event_type") == "RUN_FINISHED" })
+        assertTrue(api.events.any { it.string("event_type") == "TEXT_MESSAGE_CONTENT" })
         assertTrue(api.events.size < 50)
     }
 

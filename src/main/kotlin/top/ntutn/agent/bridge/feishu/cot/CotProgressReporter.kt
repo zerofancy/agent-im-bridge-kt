@@ -40,6 +40,9 @@ internal class CotProgressReporter(
         if (event.kind == AgentRunEvent.Kind.START) {
             latestStart.value = event
         }
+        if (overflow.value) {
+            return
+        }
         if (event.thought && event.text.length > 700) {
             event.text.chunked(700).forEach { offer(event.copy(text = it)) }
             return
@@ -144,7 +147,8 @@ internal class CotProgressReporter(
         while (!terminal.isCompleted || !inbox.isClosedForReceive) {
             val first = withTimeoutOrNull(500) { inbox.receiveCatching().getOrNull() }
             if (overflow.value) {
-                stopped = true
+                // Drain the accepted prefix, including START and the first visible text.
+                // offer stops accepting further events; overflow must not erase the whole run.
                 runtime.failure.value = "queue_overflow"
             }
             if (first == null) {

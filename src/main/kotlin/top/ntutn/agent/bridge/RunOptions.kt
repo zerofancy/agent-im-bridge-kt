@@ -12,6 +12,7 @@ data class RunOptions(
     val opencodeBinary: String = "opencode",
     val doubaoBinary: String = "doubao",
     val deepseekBinary: String = "dsh",
+    val agyBinary: String = "agy",
 ) {
     companion object {
         fun parse(args: Array<String>): RunOptions {
@@ -24,6 +25,7 @@ data class RunOptions(
             var i = 0
             var doubaoBinary = "doubao"
             var deepseekBinary = "dsh"
+            var agyBinary = "agy"
             fun value(): String {
                 require(i + 1 < args.size) { "启动参数缺少值，请查看 --help。" }
                 return args[++i]
@@ -47,6 +49,9 @@ data class RunOptions(
                     "--deepseek-bin" -> {
                         deepseekBinary =
                             value().also { require(it.isNotBlank()) { "DeepSeek Harness 命令不能为空。" } }
+                    }
+                    "--agy-bin" -> {
+                        agyBinary = value().also { require(it.isNotBlank()) { "AGY 命令不能为空。" } }
                     }
                     "--traex-bin" -> {
                         traexBinary = value().also { require(it.isNotBlank()) { "Traex 命令不能为空。" } }
@@ -87,6 +92,9 @@ data class RunOptions(
             if (deepseekBinary.contains('/')) {
                 deepseekBinary = Path.of(deepseekBinary).toAbsolutePath().normalize().toString()
             }
+            if (agyBinary.contains('/')) {
+                agyBinary = Path.of(agyBinary).toAbsolutePath().normalize().toString()
+            }
             return RunOptions(
                 workspace.toRealPath(),
                 binary,
@@ -96,6 +104,7 @@ data class RunOptions(
                 opencodeBinary,
                 doubaoBinary,
                 deepseekBinary,
+                agyBinary,
             )
         }
     }

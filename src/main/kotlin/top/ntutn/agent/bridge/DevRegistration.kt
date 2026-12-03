@@ -24,11 +24,26 @@ object DevRegistration {
                 } ?: "feishu"
             val backend =
                 parseBackendSelection(
-                    console?.readLine("选择后端 (codex/traex/opencode/doubao/deepseek，默认 codex): ")
+                    console?.readLine("选择后端 (codex/traex/opencode/doubao/deepseek/agy，默认 codex): ")
                 )
-            if (backend.id == BackendId.OPENCODE || backend.id == BackendId.DOUBAO) {
+            if (backend.id in setOf(BackendId.OPENCODE, BackendId.DOUBAO, BackendId.AGY)) {
                 println("${backend.id.displayName} 仅支持 danger-full-access，已为该环境设置完整访问权限。")
             }
+            val allowSharedAuth =
+                if (backend.id == BackendId.AGY) {
+                    require(
+                        console
+                            ?.readLine(
+                                "AGY 将沿用本机 Antigravity 共享登录，允许 dev/prod 和桌面共用原生账号？(yes/no): "
+                            )
+                            ?.trim() == "yes"
+                    ) {
+                        "未选择共享原生登录；AGY 初始化已取消。"
+                    }
+                    true
+                } else {
+                    false
+                }
             val config =
                 when (platform) {
                     "feishu" -> {
@@ -47,7 +62,7 @@ object DevRegistration {
                 System.err.println("选中了另一环境的机器人；请重新运行初始化，选择或创建独立机器人。另一环境未改动。")
                 exitProcess(1)
             }
-            ConfigStore(destination).save(config.withBackend(backend))
+            ConfigStore(destination).save(config.withBackend(backend, allowSharedAuth))
             // The short-lived setup process must not wait for SDK connection-pool threads.
             exitProcess(0)
         } catch (e: Exception) {
@@ -79,10 +94,16 @@ internal fun parseBackendSelection(input: String?): BackendSelection {
         BackendId.DOUBAO -> {
             BackendSelection(BackendId.DOUBAO, SandboxMode.FULL_ACCESS)
         }
+        BackendId.AGY -> {
+            BackendSelection(BackendId.AGY, SandboxMode.FULL_ACCESS)
+        }
     }
 }
 
-internal fun BridgeConfig.withBackend(selection: BackendSelection) =
+internal fun BridgeConfig.withBackend(
+    selection: BackendSelection,
+    allowSharedAuth: Boolean = agyAllowSharedAuth,
+) =
     BridgeConfig(
         appId,
         appSecret,
@@ -97,6 +118,9 @@ internal fun BridgeConfig.withBackend(selection: BackendSelection) =
         deepseekModel,
         deepseekCodexEnabled,
         deepseekCodexModel,
+        agyModel,
+        agyThoughtLevel,
+        allowSharedAuth,
     )
 
 fun registerTelegram(): BridgeConfig {

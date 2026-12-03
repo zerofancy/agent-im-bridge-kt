@@ -25,6 +25,10 @@ class BridgeConfig(
     val deepseekModel: String = "deepseek-v4-flash",
     val deepseekCodexEnabled: Boolean = false,
     val deepseekCodexModel: String = "gpt-6-astra",
+    val agyModel: String = "",
+    val agyThoughtLevel: String = "",
+    /** Explicit local opt-in: AGY native authentication is shared with desktop/CLI. */
+    val agyAllowSharedAuth: Boolean = false,
 ) {
     val platform: String
         get() =
@@ -54,7 +58,14 @@ class BridgeConfig(
         ) {
             "DeepSeek provider、model 或 Codex 子智能体 model 格式无效。"
         }
-        if (backendId in setOf(BackendId.OPENCODE, BackendId.DOUBAO)) {
+        if (backendId == BackendId.AGY) {
+            require(agyAllowSharedAuth) { "AGY 使用系统原生共享登录；请在本机显式设置 agyAllowSharedAuth=true。" }
+        }
+        require(agyModel.length <= 256 && agyModel.none(Char::isISOControl)) { "AGY model 格式无效。" }
+        require(agyThoughtLevel in setOf("", "low", "medium", "high", "xhigh", "max")) {
+            "AGY thought level 格式无效。"
+        }
+        if (backendId in setOf(BackendId.OPENCODE, BackendId.DOUBAO, BackendId.AGY)) {
             require(sandboxMode == SandboxMode.FULL_ACCESS.cliValue) {
                 "${backendId.displayName} 仅支持 danger-full-access。"
             }
@@ -140,6 +151,18 @@ class ConfigStore(val path: Path) {
                         require(it.isJsonPrimitive && it.asJsonPrimitive.isString)
                         it.asString
                     } ?: "gpt-6-astra",
+                    json["agyModel"]?.let {
+                        require(it.isJsonPrimitive && it.asJsonPrimitive.isString)
+                        it.asString
+                    } ?: "",
+                    json["agyThoughtLevel"]?.let {
+                        require(it.isJsonPrimitive && it.asJsonPrimitive.isString)
+                        it.asString
+                    } ?: "",
+                    json["agyAllowSharedAuth"]?.let {
+                        require(it.isJsonPrimitive && it.asJsonPrimitive.isBoolean)
+                        it.asBoolean
+                    } ?: false,
                 )
                 .also { it.validate() }
         } catch (_: Exception) {

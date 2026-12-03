@@ -45,6 +45,7 @@ data class RuntimeEnvironment(val root: Path, val name: String, val release: Str
             } else {
                 releaseDirectory.resolve("libexec/deepseek/dsh").toString()
             },
+            s.string("agyBinary") ?: "agy",
         )
     }
 
@@ -73,6 +74,15 @@ data class RuntimeEnvironment(val root: Path, val name: String, val release: Str
                     options.doubaoBinary,
                     path("doubaoHome", "backend/doubao"),
                     sessionRegistryRoot = directory.resolve("session-registry"),
+                )
+            }
+            BackendId.AGY -> {
+                BackendSpec(
+                    id,
+                    options.agyBinary,
+                    path("agyHome", "backend/agy"),
+                    sessionRegistryRoot = directory.resolve("session-registry"),
+                    agyLaunchDirectory = directory.resolve("backend/agy-launch"),
                 )
             }
             BackendId.DEEPSEEK -> {
@@ -121,6 +131,8 @@ data class RuntimeEnvironment(val root: Path, val name: String, val release: Str
                         s.string("deepseekHome") ?: base.resolve("backend/deepseek").toString()
                     ),
                     base.resolve("backend/deepseek-launch"),
+                    Path.of(s.string("agyHome") ?: base.resolve("backend/agy").toString()),
+                    base.resolve("backend/agy-launch"),
                     Path.of(s.string("traeHome") ?: base.resolve("backend/trae").toString()),
                     Path.of(
                         s.string("opencodeHome") ?: base.resolve("backend/opencode").toString()
@@ -136,6 +148,46 @@ data class RuntimeEnvironment(val root: Path, val name: String, val release: Str
             }
         }
         val ownRoots = roots(own, directory)
+        if (config.backend == BackendId.AGY.configValue) {
+            for (key in listOf("agyHome", "agyBinary")) {
+                if (own.has(key)) {
+                    val field = own[key]
+                    require(field.isJsonPrimitive && field.asJsonPrimitive.isString) {
+                        "$key 必须是字符串"
+                    }
+                    val value = field.asString
+                    require(value.isNotBlank()) { "$key 不能为空" }
+                    val containsPath = value.contains('/') || value.contains('\\')
+                    require(key == "agyBinary" && !containsPath || Path.of(value).isAbsolute) {
+                        "$key 必须使用绝对路径，agyBinary 也允许 PATH 中的命令名"
+                    }
+                }
+            }
+            val state =
+                real(Path.of(own.string("agyHome") ?: directory.resolve("backend/agy").toString()))
+            val launch = real(directory.resolve("backend/agy-launch"))
+            require(!overlap(state, launch)) { "AGY 状态和启动目录必须独立" }
+            val peers =
+                listOf(
+                    real(Path.of(own["workspace"].asString)),
+                    real(directory.resolve("backend/deepseek-launch")),
+                    real(Path.of(System.getProperty("user.home"), ".gemini")),
+                ) +
+                    listOf(
+                            "codexHome" to "backend/codex",
+                            "doubaoHome" to "backend/doubao",
+                            "deepseekHome" to "backend/deepseek",
+                            "traeHome" to "backend/trae",
+                            "opencodeHome" to "backend/opencode",
+                            "traeCliHome" to "backend/trae/cli",
+                        )
+                        .map { (key, fallback) ->
+                            real(Path.of(own.string(key) ?: directory.resolve(fallback).toString()))
+                        }
+            require(peers.none { overlap(state, it) || overlap(launch, it) }) {
+                "AGY 状态和启动目录必须独立于工作目录、其他后端与桌面 ~/.gemini"
+            }
+        }
         if (config.backend == BackendId.DEEPSEEK.configValue) {
             val deepseek =
                 real(
@@ -177,6 +229,12 @@ data class RuntimeEnvironment(val root: Path, val name: String, val release: Str
                         )
                     ),
                     real(Path.of(System.getProperty("user.home"), ".dsh")),
+                    real(
+                        Path.of(
+                            own.string("agyHome") ?: directory.resolve("backend/agy").toString()
+                        )
+                    ),
+                    real(directory.resolve("backend/agy-launch")),
                 )
             require(
                 !overlap(deepseek, launch) &&
@@ -196,12 +254,14 @@ data class RuntimeEnvironment(val root: Path, val name: String, val release: Str
                         real(Path.of(own["workspace"].asString)),
                         real(Path.of(System.getProperty("user.home"), ".codex")),
                         real(Path.of(System.getProperty("user.home"), ".dsh")),
+                        real(directory.resolve("backend/agy-launch")),
                     ) +
                         listOf(
                                 "doubaoHome" to "backend/doubao",
                                 "traeHome" to "backend/trae",
                                 "traeCliHome" to "backend/trae/cli",
                                 "opencodeHome" to "backend/opencode",
+                                "agyHome" to "backend/agy",
                             )
                             .map { (key, fallback) ->
                                 real(

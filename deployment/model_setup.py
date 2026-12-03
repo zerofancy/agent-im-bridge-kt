@@ -15,6 +15,7 @@ MODEL_DIRECTORIES = (
     ("traeCliHome", "backend/trae/cli"),
     ("doubaoHome", "backend/doubao"),
     ("deepseekHome", "backend/deepseek"),
+    ("agyHome", "backend/agy"),
 )
 
 
@@ -22,7 +23,7 @@ def model_paths(settings, base):
     return [Path(settings["workspace"]).resolve()] + [
         Path(settings.get(key, base / fallback)).resolve()
         for key, fallback in MODEL_DIRECTORIES
-    ] + [(base / "backend/deepseek-launch").resolve()]
+    ] + [(base / "backend/deepseek-launch").resolve(), (base / "backend/agy-launch").resolve()]
 
 
 def model_directories(manager, settings):
@@ -30,7 +31,7 @@ def model_directories(manager, settings):
         Path(settings.get(key, manager.directory / fallback)).mkdir(
             parents=True, exist_ok=True, mode=0o700
         )
-    for child in ("tmp", "backend/deepseek-launch"):
+    for child in ("tmp", "backend/deepseek-launch", "backend/agy-launch"):
         (manager.directory / child).mkdir(parents=True, exist_ok=True, mode=0o700)
 
 

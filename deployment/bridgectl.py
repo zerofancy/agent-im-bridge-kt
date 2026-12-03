@@ -512,6 +512,8 @@ class Manager:
             )
         from deepseek_setup import validate_configuration
         validate_configuration(self, settings, config)
+        from agy_setup import validate_configuration as validate_agy
+        validate_agy(self, settings, config)
         workspace = Path(settings['workspace'])
         if workspace.exists() and not workspace.is_dir(): raise ValueError('工作目录路径已存在，但不是目录')
         other = self.root / 'environments' / ('dev' if self.env == 'prod' else 'prod')
@@ -857,6 +859,8 @@ class Manager:
         if config.get('backend') == 'deepseek':
             from deepseek_setup import node_path
             settings['deepseekNode'] = node_path()
+        if config.get('backend') == 'agy':
+            settings['agyBinary'] = shutil.which('agy') or 'agy'
         if legacy:
             settings.update(codexHome=str(Path(os.environ.get('CODEX_HOME') or Path.home() / '.codex').resolve()),
                             traeHome=str(Path(os.environ.get('TRAE_HOME') or Path.home() / '.trae').resolve()))

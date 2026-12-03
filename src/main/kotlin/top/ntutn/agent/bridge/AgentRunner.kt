@@ -4,6 +4,7 @@ import java.nio.file.Path
 import java.util.UUID
 import kotlinx.coroutines.*
 import kotlinx.coroutines.selects.select
+import top.ntutn.agent.bridge.backend.AgyAcpRunner
 import top.ntutn.agent.bridge.backend.AppServerAgentRunner
 import top.ntutn.agent.bridge.backend.DeepSeekHarnessRunner
 import top.ntutn.agent.bridge.backend.DoubaoAcpRunner
@@ -118,8 +119,13 @@ fun createAgentRunner(
     deepseekModel: String = "deepseek-v4-flash",
     deepseekCodexEnabled: Boolean = false,
     deepseekCodexModel: String = "gpt-6-astra",
+    agyModel: String = "",
+    agyThoughtLevel: String = "",
 ): ManagedAgentRunner =
     when (backend.id) {
+        BackendId.AGY -> {
+            AgyAcpRunner(backend, sandboxMode, agyModel, agyThoughtLevel)
+        }
         BackendId.OPENCODE -> {
             OpenCodeRunner(backend, sandboxMode)
         }

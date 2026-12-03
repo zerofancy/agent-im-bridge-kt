@@ -93,11 +93,15 @@ internal class InstanceConfigCardController(
                 return "目标后端无效。"
             }
         val current = loadConfig()
+        if (target == BackendId.AGY && !current.agyAllowSharedAuth) {
+            return "请先在本机确认 AGY 原生共享登录，设置 agyAllowSharedAuth=true 后再切换。"
+        }
         val sandbox =
             when (target) {
                 BackendId.OPENCODE -> {
                     SandboxMode.FULL_ACCESS
                 }
+                BackendId.AGY,
                 BackendId.DOUBAO -> {
                     SandboxMode.FULL_ACCESS
                 }
@@ -120,10 +124,13 @@ internal class InstanceConfigCardController(
                 current.deepseekModel,
                 current.deepseekCodexEnabled,
                 current.deepseekCodexModel,
+                current.agyModel,
+                current.agyThoughtLevel,
+                current.agyAllowSharedAuth,
             )
         return if (saveConfig(next)) {
             if (
-                target == BackendId.OPENCODE &&
+                target in setOf(BackendId.OPENCODE, BackendId.AGY) &&
                     current.sandboxMode != SandboxMode.FULL_ACCESS.cliValue
             ) {
                 "已切换保存后端为 ${target.displayName}，并同步访问模式为 ${SandboxMode.FULL_ACCESS.cliValue}。"
@@ -145,7 +152,7 @@ internal class InstanceConfigCardController(
         val current = loadConfig()
         val backend = BackendId.parse(current.backend)
         if (
-            backend in setOf(BackendId.OPENCODE, BackendId.DOUBAO) &&
+            backend in setOf(BackendId.OPENCODE, BackendId.DOUBAO, BackendId.AGY) &&
                 target != SandboxMode.FULL_ACCESS
         ) {
             return "${backend.displayName} 仅支持 danger-full-access；请先切换后端后再修改。"
@@ -165,6 +172,9 @@ internal class InstanceConfigCardController(
                 current.deepseekModel,
                 current.deepseekCodexEnabled,
                 current.deepseekCodexModel,
+                current.agyModel,
+                current.agyThoughtLevel,
+                current.agyAllowSharedAuth,
             )
         return if (saveConfig(next)) {
             "已切换保存访问模式为 ${target.cliValue}。"
@@ -230,6 +240,8 @@ internal class InstanceConfigCardController(
                                     "backend",
                                     "opencode",
                                 ),
+                            ),
+                            buttonRow(
                                 button(
                                     "Doubao",
                                     savedBackend == BackendId.DOUBAO,
@@ -242,6 +254,7 @@ internal class InstanceConfigCardController(
                                     "backend",
                                     "deepseek",
                                 ),
+                                button("AGY", savedBackend == BackendId.AGY, "backend", "agy"),
                             ),
                             buttonRow(
                                 button(
@@ -332,6 +345,7 @@ internal class InstanceConfigCardController(
                 "${ACTION_NAME}_backend_opencode",
                 "${ACTION_NAME}_backend_doubao",
                 "${ACTION_NAME}_backend_deepseek",
+                "${ACTION_NAME}_backend_agy",
                 "${ACTION_NAME}_sandbox_read-only",
                 "${ACTION_NAME}_sandbox_workspace-write",
                 "${ACTION_NAME}_sandbox_danger-full-access",

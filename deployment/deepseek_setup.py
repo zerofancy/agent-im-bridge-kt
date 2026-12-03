@@ -65,7 +65,8 @@ def validate_configuration(manager, settings, config):
     from model_setup import MODEL_DIRECTORIES
     home = Path(settings.get("deepseekHome", manager.directory / "backend/deepseek")).resolve()
     launch = (manager.directory / "backend/deepseek-launch").resolve()
-    peers = [Path(settings["workspace"]).resolve(), (Path.home() / ".dsh").resolve()] + [
+    peers = [Path(settings["workspace"]).resolve(), (Path.home() / ".dsh").resolve(),
+             (manager.directory / "backend/agy-launch").resolve()] + [
         Path(settings.get(key, manager.directory / fallback)).resolve()
         for key, fallback in MODEL_DIRECTORIES if key != "deepseekHome"
     ]
@@ -84,7 +85,8 @@ def validate_configuration(manager, settings, config):
             raise ValueError("DeepSeek Codex 子智能体 codexHome 必须使用绝对路径")
         codex = codex.resolve()
         native_peers = [home, launch, Path(settings["workspace"]).resolve(),
-                        (Path.home() / ".codex").resolve(), (Path.home() / ".dsh").resolve()] + [
+                        (Path.home() / ".codex").resolve(), (Path.home() / ".dsh").resolve(),
+                        (manager.directory / "backend/agy-launch").resolve()] + [
             Path(settings.get(key, manager.directory / fallback)).resolve()
             for key, fallback in MODEL_DIRECTORIES if key not in ("codexHome", "deepseekHome")
         ]

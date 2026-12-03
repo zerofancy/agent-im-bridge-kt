@@ -131,6 +131,8 @@ fun main(args: Array<String>) {
                 deepseekModel = config.deepseekModel,
                 deepseekCodexEnabled = config.deepseekCodexEnabled,
                 deepseekCodexModel = config.deepseekCodexModel,
+                agyModel = config.agyModel,
+                agyThoughtLevel = config.agyThoughtLevel,
             )
         runner.checkAvailable()
         val held = System.getenv("BRIDGE_HOLD") == "1"

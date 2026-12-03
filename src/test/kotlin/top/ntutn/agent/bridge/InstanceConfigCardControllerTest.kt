@@ -56,7 +56,7 @@ class InstanceConfigCardControllerTest {
                 .getAsJsonArray("elements")
                 .map { it.asJsonObject }
                 .filter { it["tag"].asString == "column_set" }
-        assertEquals(3, rows.size)
+        assertEquals(4, rows.size)
         val buttons =
             rows.flatMap { row ->
                 row.getAsJsonArray("columns").map { column ->
@@ -66,8 +66,8 @@ class InstanceConfigCardControllerTest {
                     value.getAsJsonArray("elements").single().asJsonObject
                 }
             }
-        assertEquals(9, buttons.size)
-        assertEquals(9, buttons.map { it["name"].asString }.toSet().size)
+        assertEquals(10, buttons.size)
+        assertEquals(10, buttons.map { it["name"].asString }.toSet().size)
         for (button in buttons) {
             assertEquals("button", button["tag"].asString)
             assertTrue(
@@ -80,8 +80,8 @@ class InstanceConfigCardControllerTest {
             assertTrue(callback.has("value"))
         }
         assertEquals(
-            listOf("codex", "traex", "opencode", "doubao", "deepseek"),
-            buttons.take(5).map {
+            listOf("codex", "traex", "opencode", "doubao", "deepseek", "agy"),
+            buttons.take(6).map {
                 it.getAsJsonArray("behaviors")
                     .single()
                     .asJsonObject
