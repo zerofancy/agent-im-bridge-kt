@@ -28,7 +28,14 @@ enum class ImageIssue {
     UNSUPPORTED,
 }
 
-data class PreparedImage(val path: Path, val mime: String)
+data class PreparedImage(
+    val path: Path,
+    val mime: String,
+    val width: Int? = null,
+    val height: Int? = null,
+)
+
+private data class ValidatedImage(val bytes: ByteArray, val width: Int, val height: Int)
 
 class PreparedImages(
     val images: List<PreparedImage>,
@@ -123,7 +130,8 @@ class OutgoingImages(private val root: Path, private val sender: ImageSender) {
                                 ?.takeIf { it.startsWith("data:") }
                                 ?.substringAfter("data:")
                                 ?.substringBefore(';')
-                    val bytes = validate(source, declared)
+                    val validated = validate(source, declared)
+                    val bytes = validated.bytes
                     val hash =
                         MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") {
                             "%02x".format(it)
@@ -138,7 +146,7 @@ class OutgoingImages(private val root: Path, private val sender: ImageSender) {
                     }
                     val path = directory.resolve("image-${images.size}.png")
                     Files.write(path, bytes, StandardOpenOption.CREATE_NEW)
-                    images += PreparedImage(path, "image/png")
+                    images += PreparedImage(path, "image/png", validated.width, validated.height)
                 } catch (e: InvalidImage) {
                     issues += e.issue
                 } catch (_: IOException) {
@@ -273,7 +281,7 @@ class OutgoingImages(private val root: Path, private val sender: ImageSender) {
         }
     }
 
-    private fun validate(bytes: ByteArray, declared: String?): ByteArray {
+    private fun validate(bytes: ByteArray, declared: String?): ValidatedImage {
         val actual =
             when {
                 bytes.size >= 8 &&
@@ -387,7 +395,7 @@ class OutgoingImages(private val root: Path, private val sender: ImageSender) {
                             writer.dispose()
                         }
                     }
-                    return output.toByteArray()
+                    return ValidatedImage(output.toByteArray(), width, height)
                 } finally {
                     image.flush()
                 }

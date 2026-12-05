@@ -37,6 +37,14 @@ internal data class ChatConversation(
     val requests: List<ChatRequest>,
 )
 
+internal data class ChatImage(
+    val id: String,
+    val mime: String,
+    val width: Int? = null,
+    val height: Int? = null,
+    val size: Long? = null,
+)
+
 internal data class ChatRequest(
     val id: String,
     val prompt: String,
@@ -45,15 +53,24 @@ internal data class ChatRequest(
     val process: String,
     val notes: List<String>,
     val imageAnswer: String = "",
-    val attachmentCount: Int = 0,
-)
+    val images: List<ChatImage> = emptyList(),
+    val legacyAttachmentCount: Int = 0,
+) {
+    val attachmentCount: Int
+        get() = images.size + legacyAttachmentCount
+}
 
 internal class ChatProtocolFailure : IOException("Invalid chat response")
 
 private val chatIdPattern =
     Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+private val imageIdPattern =
+    Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+private val allowedImageMimes = setOf("image/png", "image/jpeg", "image/webp")
 
 internal fun validChatId(value: String): Boolean = chatIdPattern.matches(value)
+
+internal fun validChatImageId(value: String): Boolean = imageIdPattern.matches(value)
 
 internal fun decodeChatSnapshot(bytes: ByteArray): ChatSnapshot {
     val snapshot = decodeChatObject(bytes)
@@ -126,6 +143,7 @@ private fun JsonObject.conversation(): ChatConversation {
             if (!requestIds.add(id)) {
                 throw ChatProtocolFailure()
             }
+            val parsedImages = parseImages(request.optionalArray("images"))
             ChatRequest(
                 id,
                 request.requiredString("prompt"),
@@ -134,7 +152,8 @@ private fun JsonObject.conversation(): ChatConversation {
                 request.optionalString("process").orEmpty(),
                 request.requiredArray("notes").map { it.chatString() },
                 request.optionalString("imageAnswer").orEmpty(),
-                request.optionalArray("images")?.size() ?: 0,
+                parsedImages.first,
+                parsedImages.second,
             )
         }
     return ChatConversation(
@@ -174,6 +193,50 @@ private fun JsonObject.requiredString(key: String): String =
     optionalString(key) ?: throw ChatProtocolFailure()
 
 private fun JsonObject.optionalString(key: String): String? = present(key)?.chatString()
+
+private fun parseImages(raw: JsonArray?): Pair<List<ChatImage>, Int> {
+    if (raw == null) {
+        return emptyList<ChatImage>() to 0
+    }
+    val images = mutableListOf<ChatImage>()
+    var legacyCount = 0
+    for (element in raw) {
+        val item = element.chatObject()
+        val id = item.optionalString("id")
+        if (id == null) {
+            legacyCount++
+            continue
+        }
+        if (!validChatImageId(id)) {
+            throw ChatProtocolFailure()
+        }
+        val mime = item.requiredString("mime").lowercase()
+        if (mime !in allowedImageMimes) {
+            throw ChatProtocolFailure()
+        }
+        val width = item.optionalPositiveInt("width")
+        val height = item.optionalPositiveInt("height")
+        val size = item.optionalPositiveLong("size")
+        images += ChatImage(id, mime, width, height, size)
+    }
+    return images to legacyCount
+}
+
+private fun JsonObject.optionalPositiveInt(key: String): Int? =
+    optionalPositiveLong(key)?.let { value ->
+        if (value > Int.MAX_VALUE) {
+            throw ChatProtocolFailure()
+        }
+        value.toInt()
+    }
+
+private fun JsonObject.optionalPositiveLong(key: String): Long? {
+    val value = present(key) ?: return null
+    if (!value.isJsonPrimitive || !value.asJsonPrimitive.isNumber) {
+        throw ChatProtocolFailure()
+    }
+    return value.asString.toLongOrNull()?.takeIf { it > 0L } ?: throw ChatProtocolFailure()
+}
 
 private fun JsonObject.requiredLong(key: String): Long {
     val value = present(key)

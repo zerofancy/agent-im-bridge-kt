@@ -5,12 +5,14 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import okhttp3.HttpUrl
+import okio.BufferedSink
 
 /** The controller's token is a device identity; actual bearers are fetched for every request. */
 internal class SessionChatTransport(
     private val sessions: DeviceSessionManager,
     private val delegate: ChatTransport = ChatClient(),
-) : ChatTransport {
+    private val imageDelegate: ChatImageTransport? = delegate as? ChatImageTransport,
+) : ChatTransport, ChatImageTransport {
     override suspend fun snapshot(
         origin: HttpUrl,
         token: String,
@@ -57,6 +59,19 @@ internal class SessionChatTransport(
     ) {
         authenticated(origin, token, replayRead = false) {
             delegate.send(origin, it, conversationId, requestId, prompt)
+        }
+    }
+
+    override suspend fun fetchImage(
+        origin: HttpUrl,
+        token: String,
+        imageId: String,
+        variant: ChatImageVariant,
+        sink: BufferedSink,
+    ): String {
+        val loader = checkNotNull(imageDelegate) { "Image transport is not configured" }
+        return authenticated(origin, token, replayRead = true) {
+            loader.fetchImage(origin, it, imageId, variant, sink)
         }
     }
 

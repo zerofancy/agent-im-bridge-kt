@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import coil3.ImageLoader
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.Job
@@ -24,6 +25,13 @@ internal data class AuthUiState(
 internal class AuthViewModel(application: Application) : AndroidViewModel(application) {
     private val preferences = application.getSharedPreferences("connection", Context.MODE_PRIVATE)
     private val sessions = DeviceSessionManager(EncryptedDeviceSessionStore(application))
+    private val transport = SessionChatTransport(sessions)
+    private val images =
+        BridgeImageLoader(
+            application,
+            transport,
+            onUnauthorized = { viewModelScope.launch { refreshSession() } },
+        )
     private val mutableState =
         MutableStateFlow(
             AuthUiState(
@@ -31,16 +39,16 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
                 busy = true,
             )
         )
+    private val mutableImageSession = MutableStateFlow<ChatImageSession?>(null)
     val state = mutableState.asStateFlow()
-    val chat =
-        ChatController(
-            viewModelScope,
-            File(application.filesDir, "chat"),
-            SessionChatTransport(sessions),
-        )
+    val imageSession = mutableImageSession.asStateFlow()
+    val imageLoader: ImageLoader
+        get() = images.imageLoader
+    val chat = ChatController(viewModelScope, File(application.filesDir, "chat"), transport)
     private var foreground = true
     private var renewal: Job? = null
     private var signingOut = false
+    private var boundImageScope: Pair<String, String>? = null
 
     init {
         viewModelScope.launch {
@@ -49,6 +57,12 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
                     bind(current)
                 } else if (current == null) {
                     chat.closeSession()
+                    val hadSession = mutableImageSession.value != null
+                    mutableImageSession.value = null
+                    boundImageScope = null
+                    if (hadSession) {
+                        viewModelScope.launch { images.clearCache() }
+                    }
                     mutableState.update {
                         it.copy(
                             session = null,
@@ -181,6 +195,9 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
         signingOut = true
         renewal?.cancel()
         chat.closeSession()
+        mutableImageSession.value = null
+        boundImageScope = null
+        viewModelScope.launch { images.clearCache() }
         mutableState.update { it.copy(busy = true, message = null) }
         viewModelScope.launch {
             try {
@@ -241,6 +258,14 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
     }
 
     private fun bind(current: DeviceSession) {
+        val deviceId = checkNotNull(current.login.deviceId)
+        val scopeKey = current.origin.toString() to current.login.session.environment
+        if (boundImageScope != null && boundImageScope != scopeKey) {
+            viewModelScope.launch { images.clearCache() }
+        }
+        boundImageScope = scopeKey
+        mutableImageSession.value =
+            ChatImageSession(current.origin, current.login.session.environment, deviceId)
         mutableState.update {
             it.copy(
                 address = current.origin.toString().removeSuffix("/"),
@@ -249,11 +274,16 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
         }
         chat.openSession(
             current.origin,
-            checkNotNull(current.login.deviceId),
+            deviceId,
             current.login.session.environment,
         ) {
             refreshSession()
         }
+    }
+
+    override fun onCleared() {
+        images.shutdown()
+        super.onCleared()
     }
 
     private fun renewalMessage(failure: IOException): String =

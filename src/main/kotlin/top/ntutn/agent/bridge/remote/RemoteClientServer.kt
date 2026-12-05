@@ -11,6 +11,7 @@ import kotlinx.coroutines.*
 import org.slf4j.LoggerFactory
 import top.ntutn.agent.bridge.FatalErrorHandler
 import top.ntutn.agent.bridge.desktop.DesktopApi
+import top.ntutn.agent.bridge.desktop.validDesktopImageId
 import top.ntutn.agent.bridge.json
 
 /** Dedicated client listener. Even a peer on loopback needs a remote session. */
@@ -40,9 +41,21 @@ internal class RemoteClientServer(
         server.createContext("/") { exchange ->
             scope
                 .launch {
+                    val deadlineMs =
+                        if (
+                            isOriginalImageRequest(
+                                exchange.requestMethod,
+                                exchange.requestURI.rawPath,
+                                exchange.requestURI.rawQuery,
+                            )
+                        ) {
+                            ORIGINAL_IMAGE_DEADLINE_MS
+                        } else {
+                            DEFAULT_DEADLINE_MS
+                        }
                     val deadline =
                         scope.launch {
-                            delay(35_000)
+                            delay(deadlineMs)
                             exchange.close()
                         }
                     try {
@@ -90,7 +103,7 @@ internal class RemoteClientServer(
             }
             return
         }
-        if (route !in protectedRoutes) {
+        if (!isProtectedRoute(route.first, route.second)) {
             error(exchange, 404, "not_found")
             return
         }
@@ -134,7 +147,7 @@ internal class RemoteClientServer(
                 events(exchange, token)
             }
             else -> {
-                desktop.handle(exchange)
+                desktop.handle(exchange, remote = true)
             }
         }
     }
@@ -253,7 +266,7 @@ internal class RemoteClientServer(
             }
         try {
             currentCoroutineContext().ensureActive()
-            desktop.handle(exchange)
+            desktop.handle(exchange, remote = true)
         } finally {
             closeOnEnd.cancel()
             withContext(NonCancellable) { auth.detachStream(token, stream) }
@@ -299,6 +312,8 @@ internal class RemoteClientServer(
     }
 
     companion object {
+        private const val DEFAULT_DEADLINE_MS = 35_000L
+        private const val ORIGINAL_IMAGE_DEADLINE_MS = 90_000L
         private val protectedRoutes =
             setOf(
                 "GET" to "/api/v1/auth/session",
@@ -308,5 +323,20 @@ internal class RemoteClientServer(
                 "POST" to "/desktop/conversations",
                 "POST" to "/desktop/messages",
             )
+
+        private fun isDesktopImagePath(rawPath: String): Boolean =
+            rawPath.startsWith("/desktop/images/") &&
+                validDesktopImageId(rawPath.removePrefix("/desktop/images/"))
+
+        private fun isProtectedRoute(method: String, rawPath: String): Boolean =
+            (method to rawPath) in protectedRoutes ||
+                (method == "GET" && isDesktopImagePath(rawPath))
+
+        private fun isOriginalImageRequest(
+            method: String,
+            rawPath: String,
+            rawQuery: String?,
+        ): Boolean =
+            method == "GET" && isDesktopImagePath(rawPath) && rawQuery != "variant=preview"
     }
 }

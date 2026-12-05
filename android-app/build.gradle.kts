@@ -72,8 +72,8 @@ android {
         applicationId = "top.ntutn.agent.bridge.android"
         minSdk = 24
         targetSdk = 36
-        versionCode = 5
-        versionName = "1.4.0"
+        versionCode = 6
+        versionName = "1.5.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -163,6 +163,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.viewmodel)
     implementation(libs.androidx.compose.material)
     implementation(libs.androidx.compose.preview)
+    implementation(libs.coil.compose)
     implementation(libs.gson)
     implementation(libs.android.okhttp)
 

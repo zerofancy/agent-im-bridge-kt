@@ -22,7 +22,12 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val state by model.state.collectAsState()
-            CompositionLocalProvider(LocalAppUpdates provides updates.controller) {
+            val imageSession by model.imageSession.collectAsState()
+            CompositionLocalProvider(
+                LocalAppUpdates provides updates.controller,
+                LocalBridgeImageLoader provides model.imageLoader,
+                LocalChatImageSession provides imageSession,
+            ) {
                 MaterialTheme {
                     if (state.session == null) {
                         AuthScreen(state, model::signIn, model::refreshSession, model::signOut)

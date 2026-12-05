@@ -65,11 +65,8 @@ internal fun ChatMessage(request: ChatRequest) {
             if (request.imageAnswer.isNotBlank() && request.imageAnswer != request.answer) {
                 MessageText(request.imageAnswer)
             }
-            if (request.attachmentCount > 0) {
-                Text(
-                    "图片附件 ${request.attachmentCount} 张，可在桌面端查看。",
-                    style = MaterialTheme.typography.caption,
-                )
+            if (request.images.isNotEmpty() || request.legacyAttachmentCount > 0) {
+                ChatImageAttachments(request.images, request.legacyAttachmentCount)
             }
             if (request.answer.isNotBlank()) {
                 MessageText(request.answer, Modifier.testTag("bridge_chat_reply_${request.id}"))

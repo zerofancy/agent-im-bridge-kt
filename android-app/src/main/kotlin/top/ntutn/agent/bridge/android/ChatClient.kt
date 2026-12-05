@@ -15,9 +15,25 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import okio.Buffer
+import okio.BufferedSink
 import okio.BufferedSource
 import okio.ByteString
 import okio.ByteString.Companion.encodeUtf8
+
+internal enum class ChatImageVariant(val wireValue: String) {
+    PREVIEW("preview"),
+    ORIGINAL("original"),
+}
+
+internal interface ChatImageTransport {
+    suspend fun fetchImage(
+        origin: HttpUrl,
+        token: String,
+        imageId: String,
+        variant: ChatImageVariant,
+        sink: BufferedSink,
+    ): String
+}
 
 internal interface ChatTransport {
     suspend fun snapshot(origin: HttpUrl, token: String, conversationId: String?): ChatSnapshot
@@ -42,10 +58,14 @@ internal class ChatPayloadTooLarge : IOException("Chat response exceeds 8 MiB")
 internal class ChatInputFailure(message: String = "Invalid chat input") : IOException(message)
 
 private const val MAX_SNAPSHOT_BYTES = 8L * 1024 * 1024
+private const val MAX_PREVIEW_IMAGE_BYTES = 2L * 1024 * 1024
+private const val MAX_ORIGINAL_IMAGE_BYTES = 10L * 1024 * 1024
 private const val MAX_REQUEST_BYTES = 128 * 1024
 private const val MAX_PROMPT_LENGTH = 32_000
+private val acceptedImageMimes = setOf("image/jpeg", "image/png", "image/webp")
 
-internal class ChatClient(baseClient: OkHttpClient = OkHttpClient()) : ChatTransport {
+internal class ChatClient(baseClient: OkHttpClient = OkHttpClient()) :
+    ChatTransport, ChatImageTransport {
     private val http = baseClient.bridgeClientBuilder().callTimeout(15, TimeUnit.SECONDS).build()
     private val streaming =
         http
@@ -53,6 +73,10 @@ internal class ChatClient(baseClient: OkHttpClient = OkHttpClient()) : ChatTrans
             .readTimeout(40, TimeUnit.SECONDS)
             .callTimeout(45, TimeUnit.SECONDS)
             .build()
+    private val previewImages =
+        baseClient.bridgeClientBuilder().callTimeout(30, TimeUnit.SECONDS).build()
+    private val originalImages =
+        baseClient.bridgeClientBuilder().callTimeout(90, TimeUnit.SECONDS).build()
 
     override suspend fun snapshot(
         origin: HttpUrl,
@@ -128,6 +152,83 @@ internal class ChatClient(baseClient: OkHttpClient = OkHttpClient()) : ChatTrans
             "requestId",
             requestId,
         )
+    }
+
+    override suspend fun fetchImage(
+        origin: HttpUrl,
+        token: String,
+        imageId: String,
+        variant: ChatImageVariant,
+        sink: BufferedSink,
+    ): String {
+        require(origin.isHttps)
+        if (!validChatImageId(imageId)) {
+            throw ChatInputFailure("Invalid image id")
+        }
+        val url =
+            origin
+                .newBuilder()
+                .encodedPath("/desktop/images/$imageId")
+                .query(null)
+                .fragment(null)
+                .addQueryParameter("variant", variant.wireValue)
+                .build()
+        val request =
+            Request.Builder()
+                .url(url)
+                .header("Accept", "image/jpeg, image/png, image/webp")
+                .header("Authorization", "Bearer $token")
+                .build()
+        val client =
+            when (variant) {
+                ChatImageVariant.PREVIEW -> {
+                    previewImages
+                }
+                ChatImageVariant.ORIGINAL -> {
+                    originalImages
+                }
+            }
+        val maxBytes =
+            when (variant) {
+                ChatImageVariant.PREVIEW -> {
+                    MAX_PREVIEW_IMAGE_BYTES
+                }
+                ChatImageVariant.ORIGINAL -> {
+                    MAX_ORIGINAL_IMAGE_BYTES
+                }
+            }
+        return client.executeBridgeCall(request) { response ->
+            response.requireSuccess()
+            val body = response.body
+            val type = body.contentType() ?: throw ChatProtocolFailure()
+            val mime = "${type.type}/${type.subtype}".lowercase()
+            if (mime !in acceptedImageMimes) {
+                throw ChatProtocolFailure()
+            }
+            val declaredLength = body.contentLength()
+            if (declaredLength > maxBytes) {
+                throw ChatPayloadTooLarge()
+            }
+            val source = body.source()
+            val scratch = Buffer()
+            var total = 0L
+            while (true) {
+                val read = source.read(scratch, 8_192L)
+                if (read == -1L) {
+                    break
+                }
+                total += read
+                if (total > maxBytes) {
+                    throw ChatPayloadTooLarge()
+                }
+                sink.write(scratch, read)
+            }
+            if (total == 0L) {
+                throw ChatProtocolFailure()
+            }
+            sink.flush()
+            mime
+        }
     }
 
     private suspend fun post(

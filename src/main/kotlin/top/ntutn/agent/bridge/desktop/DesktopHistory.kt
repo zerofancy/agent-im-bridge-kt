@@ -19,7 +19,8 @@ class DesktopHistory(private val path: Path) : LocalReplies {
     private val changes = MutableStateFlow(0L)
     val revision = changes.asStateFlow()
     private var data = json("version" to 1, "conversations" to JsonArray())
-    private val imageDirectory = path.toAbsolutePath().parent.resolve("images")
+    internal val imageDirectory: Path = path.toAbsolutePath().parent.resolve("images")
+    private val imageIndex = mutableMapOf<String, Path>()
     override val outgoingImages =
         OutgoingImages(path.toAbsolutePath().parent.resolve("image-staging"), ::sendImage)
     private val previews = mutableMapOf<String, AgentProgress>()
@@ -58,6 +59,7 @@ class DesktopHistory(private val path: Path) : LocalReplies {
                 }
                 JsonFiles.write(path, loaded)
                 data = loaded
+                rebuildImageIndex(loaded)
             } catch (_: Exception) {
                 throw IllegalArgumentException("桌面历史无效或不可读取；请修复或备份后重试，文件未被覆盖。")
             }
@@ -139,7 +141,7 @@ class DesktopHistory(private val path: Path) : LocalReplies {
             true
         }
 
-    suspend fun snapshot(selectedId: String?): JsonObject =
+    suspend fun snapshot(selectedId: String?, includeLocalImagePaths: Boolean = true): JsonObject =
         mutex.withLock {
             val chats = JsonArray()
             var selected: JsonObject? = null
@@ -161,11 +163,19 @@ class DesktopHistory(private val path: Path) : LocalReplies {
                                     request.addProperty("answer", it.answer)
                                     request.addProperty("process", it.process)
                                 }
+                                normalizeRequestImages(request, includeLocalImagePaths)
                             }
                         }
                 }
             }
             json("revision" to changes.value, "conversations" to chats, "selected" to selected)
+        }
+
+    suspend fun findImage(imageId: String): Path? =
+        if (!validDesktopImageId(imageId)) {
+            null
+        } else {
+            mutex.withLock { imageIndex[imageId] }
         }
 
     override suspend fun imageAnswer(route: ReplyRoute, text: String) =
@@ -187,15 +197,29 @@ class DesktopHistory(private val path: Path) : LocalReplies {
                         .first { it.string("id") == route.messageId }
                 Files.createDirectories(imageDirectory)
                 PlatformFiles.setPrivatePermissions(imageDirectory, directory = true)
-                val target = imageDirectory.resolve("${java.util.UUID.randomUUID()}.png")
+                val imageId = java.util.UUID.randomUUID().toString().lowercase()
+                val target = imageDirectory.resolve("$imageId.png")
                 try {
                     Files.copy(image.path, target)
                     PlatformFiles.setPrivatePermissions(target, directory = false)
+                    val size = Files.size(target)
                     val images =
                         request.getAsJsonArray("images")
                             ?: JsonArray().also { request.add("images", it) }
-                    images.add(json("path" to target.toString(), "mime" to image.mime))
+                    val entry =
+                        json(
+                            "id" to imageId,
+                            "path" to target.toString(),
+                            "mime" to image.mime,
+                            "size" to size,
+                        )
+                    if (image.width != null && image.height != null) {
+                        entry.addProperty("width", image.width)
+                        entry.addProperty("height", image.height)
+                    }
+                    images.add(entry)
                     commit(next)
+                    imageIndex[imageId] = target
                 } catch (e: java.io.IOException) {
                     try {
                         Files.deleteIfExists(target)
@@ -278,6 +302,47 @@ class DesktopHistory(private val path: Path) : LocalReplies {
             data = next
             changes.value++
         }
+
+    private fun rebuildImageIndex(root: JsonObject) {
+        imageIndex.clear()
+        for (rawChat in root.getAsJsonArray("conversations")) {
+            val chat = rawChat.asJsonObject
+            for (rawRequest in chat.getAsJsonArray("requests")) {
+                val images = rawRequest.asJsonObject.getAsJsonArray("images") ?: continue
+                for (rawImage in images) {
+                    if (!rawImage.isJsonObject) {
+                        continue
+                    }
+                    val image = rawImage.asJsonObject
+                    val id = resolvedImageId(image) ?: continue
+                    imageIndex[id] = imageDirectory.resolve("$id.png")
+                }
+            }
+        }
+    }
+
+    private fun normalizeRequestImages(request: JsonObject, includeLocalImagePaths: Boolean) {
+        val images = request.getAsJsonArray("images") ?: return
+        for (rawImage in images) {
+            if (!rawImage.isJsonObject) {
+                continue
+            }
+            val image = rawImage.asJsonObject
+            val id = resolvedImageId(image)
+            if (id != null && image.string("id") != id) {
+                image.addProperty("id", id)
+            }
+            if (!includeLocalImagePaths) {
+                image.remove("path")
+            }
+        }
+    }
+
+    private fun resolvedImageId(image: JsonObject): String? {
+        val explicit = image.string("id")?.takeIf(::validDesktopImageId)
+        val derived = deriveDesktopImageId(imageDirectory, image.string("path"))
+        return explicit ?: derived
+    }
 
     private fun find(root: JsonObject, id: String) =
         root

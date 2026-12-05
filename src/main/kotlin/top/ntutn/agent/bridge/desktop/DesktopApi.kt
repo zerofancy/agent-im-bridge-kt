@@ -7,7 +7,9 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import org.slf4j.LoggerFactory
 import top.ntutn.agent.bridge.*
 
 /**
@@ -22,17 +24,25 @@ class DesktopApi(
     // Serializes durable admission across HTTP connections, not model execution.
     private val admission = Mutex()
     private val subscribers = AtomicInteger()
+    private val imageStore = DesktopImageStore(history.imageDirectory, scope)
+    private val imageDownloads = Semaphore(8)
+    private val log = LoggerFactory.getLogger(DesktopApi::class.java)
 
-    suspend fun handle(exchange: HttpExchange) {
+    suspend fun handle(exchange: HttpExchange, remote: Boolean = false) {
+        val includeLocalImagePaths = !remote
         try {
             when {
                 exchange.requestMethod == "GET" &&
                     exchange.requestURI.path == "/desktop/snapshot" -> {
-                    respond(exchange, snapshot(selected(exchange)))
+                    respond(exchange, snapshot(selected(exchange), includeLocalImagePaths))
                 }
                 exchange.requestMethod == "GET" &&
                     exchange.requestURI.path == "/desktop/events" -> {
-                    stream(exchange)
+                    stream(exchange, includeLocalImagePaths)
+                }
+                exchange.requestMethod == "GET" &&
+                    exchange.requestURI.rawPath.startsWith("/desktop/images/") -> {
+                    serveImage(exchange)
                 }
                 exchange.requestMethod == "POST" &&
                     exchange.requestURI.path == "/desktop/conversations" -> {
@@ -92,8 +102,11 @@ class DesktopApi(
         }
     }
 
-    private suspend fun snapshot(selected: String?): JsonObject {
-        val result = history.snapshot(selected)
+    private suspend fun snapshot(
+        selected: String?,
+        includeLocalImagePaths: Boolean = true,
+    ): JsonObject {
+        val result = history.snapshot(selected, includeLocalImagePaths)
         result.add(
             "runtime",
             metadata.deepCopy().apply { add("scheduler", service.deploymentStatus()) },
@@ -113,7 +126,7 @@ class DesktopApi(
      * Complete snapshots make reconnect safe without replaying a prompt or retaining slow-client
      * queues.
      */
-    private suspend fun stream(exchange: HttpExchange) {
+    private suspend fun stream(exchange: HttpExchange, includeLocalImagePaths: Boolean = true) {
         if (subscribers.incrementAndGet() > 8) {
             subscribers.decrementAndGet()
             exchange.sendResponseHeaders(429, -1)
@@ -130,7 +143,7 @@ class DesktopApi(
                 while (currentCoroutineContext().isActive) {
                     val version = history.revision.value
                     val payload =
-                        "event: snapshot\ndata: ${snapshot(selected)}\n\n"
+                        "event: snapshot\ndata: ${snapshot(selected, includeLocalImagePaths)}\n\n"
                             .toByteArray(Charsets.UTF_8)
                     // RuntimeControl's connection deadline closes a slow or stalled socket.
                     runInterruptible {
@@ -142,6 +155,54 @@ class DesktopApi(
             }
         } finally {
             subscribers.decrementAndGet()
+        }
+    }
+
+    private suspend fun serveImage(exchange: HttpExchange) {
+        val imageId = exchange.requestURI.rawPath.removePrefix("/desktop/images/")
+        if (!validDesktopImageId(imageId)) {
+            respond(exchange, json("error" to "图片不存在。"), 404)
+            return
+        }
+        val variant =
+            when (exchange.requestURI.rawQuery) {
+                null,
+                "variant=original" -> {
+                    DesktopImageVariant.ORIGINAL
+                }
+                "variant=preview" -> {
+                    DesktopImageVariant.PREVIEW
+                }
+                else -> {
+                    respond(exchange, json("error" to "请求参数无效。"), 400)
+                    return
+                }
+            }
+        if (!imageDownloads.tryAcquire()) {
+            exchange.responseHeaders.set("Retry-After", "2")
+            respond(exchange, json("error" to "图片下载繁忙，请稍后重试。"), 429)
+            return
+        }
+        try {
+            val source = history.findImage(imageId)
+            if (source == null) {
+                respond(exchange, json("error" to "图片不存在。"), 404)
+                return
+            }
+            val file = imageStore.resolve(imageId, source, variant)
+            if (file == null) {
+                respond(exchange, json("error" to "图片不存在。"), 404)
+                return
+            }
+            imageStore.streamTo(file, exchange)
+            log.debug(
+                "桌面图片响应成功 imageId={} variant={} bytes={}",
+                imageId,
+                variant.wireValue,
+                file.size,
+            )
+        } finally {
+            imageDownloads.release()
         }
     }
 
