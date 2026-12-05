@@ -46,24 +46,61 @@ class TelegramMigrationTest {
     }
 
     @Test
-    fun `process buffers complete public text redacts secrets and marks unfinished tools unknown`() {
+    fun `process buffers complete text preserves full commands and marks unfinished tools unknown`() {
         val process = TelegramRunProcess()
-        process.accept(AgentRunEvent(AgentRunEvent.Kind.TEXT, "t", "token="))
-        process.accept(AgentRunEvent(AgentRunEvent.Kind.TEXT, "t", "secret-value"))
-        assertFalse(process.render().contains("token="))
+        process.accept(AgentRunEvent(AgentRunEvent.Kind.TEXT, "t", "step="))
+        process.accept(AgentRunEvent(AgentRunEvent.Kind.TEXT, "t", "details"))
+        assertFalse(process.render().contains("step="))
         process.accept(AgentRunEvent(AgentRunEvent.Kind.TEXT_END, "t"))
-        assertFalse(process.render().contains("secret-value"))
+        assertTrue(process.render().contains("step=details"))
         process.accept(
-            AgentRunEvent(AgentRunEvent.Kind.TOOL_START, "a", "bash：echo ok --token private-key")
+            AgentRunEvent(AgentRunEvent.Kind.TOOL_START, "a", "bash：/home/zero/run.sh --flag ok")
         )
         process.accept(AgentRunEvent(AgentRunEvent.Kind.TOOL_END, "b", "read", failed = true))
-        assertFalse(process.render().contains("private-key"))
+        assertTrue(process.render().contains("/home/zero/run.sh --flag ok"))
         assertTrue(process.render().contains("✗ read"))
         process.finish()
         assertTrue(process.render().contains("结果未确认"))
         assertFalse(process.render().contains("✓ bash"))
         repeat(100) { process.accept(AgentRunEvent(AgentRunEvent.Kind.TOOL_END, "$it", "read")) }
         assertTrue(process.render().length <= 1800)
+    }
+
+    @Test
+    fun `process pins status renders live thought excerpt with tool duration and formats wait timer`() {
+        var nowNanos = 1_000_000_000L
+        val process = TelegramRunProcess { nowNanos }
+        process.accept(
+            AgentRunEvent(
+                AgentRunEvent.Kind.STATUS,
+                text = "第 3 步 · 等待模型思考下一步… · 已调用 5 次工具 · 上下文 99k / 1048k（9%）",
+            )
+        )
+        process.accept(AgentRunEvent(AgentRunEvent.Kind.TOOL_START, "t1", "read /home/zero/Main.kt"))
+        nowNanos += 1_500_000_000L
+        process.accept(AgentRunEvent(AgentRunEvent.Kind.TOOL_END, "t1", "read /home/zero/Main.kt"))
+        process.accept(
+            AgentRunEvent(
+                AgentRunEvent.Kind.TEXT,
+                "thought-1",
+                "Checking /home/zero/Main.kt and verifying router state",
+                thought = true,
+            )
+        )
+        val streaming = process.render()
+        assertTrue(streaming.startsWith("第 3 步"))
+        assertTrue(streaming.contains("✓ read /home/zero/Main.kt (1.5s)"))
+        assertTrue(streaming.contains("💭 思考：Checking /home/zero/Main.kt"))
+        process.finish()
+        val done = process.render()
+        assertFalse(done.contains("💭 思考："))
+        assertTrue(done.contains("✓ read /home/zero/Main.kt (1.5s)"))
+        assertEquals("正在处理", telegramStreamingStatus(4, 4))
+        assertEquals("正在处理 · 已用时 18秒", telegramStreamingStatus(18, 3))
+        assertEquals(
+            "正在处理 · 已用时 2分15秒 · 当前步骤等待 1分5秒",
+            telegramStreamingStatus(135, 65),
+        )
     }
 
     private class Cards(val accepted: Boolean = true) : CardReplies {

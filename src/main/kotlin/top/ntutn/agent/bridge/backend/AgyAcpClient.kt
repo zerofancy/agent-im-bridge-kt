@@ -218,12 +218,13 @@ internal class AgyAcpClient private constructor(val process: Process) {
                 val failure = agyRpcFailure(error, pendingReply.method, id)
                 LoggerFactory.getLogger("top.ntutn.agent.bridge")
                     .warn(
-                        "Agy ACP rejected pid={} rpcId={} method={} code={} reason={}",
+                        "Agy ACP rejected pid={} rpcId={} method={} code={} reason={} detail={}",
                         process.pid(),
                         id,
                         failure.method,
                         failure.code,
                         failure.reason,
+                        failure.detail,
                     )
                 reply.completeExceptionally(failure)
             } else {

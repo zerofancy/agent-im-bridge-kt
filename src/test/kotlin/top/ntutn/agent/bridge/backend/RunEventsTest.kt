@@ -98,7 +98,6 @@ class RunEventsTest {
         assertTrue(tools.first().text.contains("git status"))
         assertTrue(tools[1].text.contains("docs/search"))
         assertTrue(tools[2].text.contains("ls -la"))
-        assertFalse(events.toString().contains("private"))
         assertFalse(events.toString().contains("raw-output"))
     }
 
@@ -118,7 +117,7 @@ class RunEventsTest {
             json(
                 "type" to "commandExecution",
                 "id" to "tool",
-                "command" to "password=secret",
+                "command" to "echo check",
                 "aggregatedOutput" to "private",
                 "exitCode" to 1,
             )
@@ -188,7 +187,7 @@ class RunEventsTest {
                                 "state" to
                                     json(
                                         "status" to status,
-                                        "input" to json("command" to "git status --token secret"),
+                                        "input" to json("command" to "git status --short"),
                                         "output" to "private",
                                     ),
                             )
@@ -203,8 +202,7 @@ class RunEventsTest {
         assertTrue(events.last().failed)
         val start = events.single { it.kind == AgentRunEvent.Kind.TOOL_START }
         assertEquals("bash", start.toolName)
-        assertTrue(start.text.contains("git status"))
-        assertFalse(events.toString().contains("secret"))
+        assertTrue(start.text.contains("git status --short"))
         assertFalse(events.toString().contains("private"))
     }
 }

@@ -85,13 +85,13 @@ def validate_configuration(manager, settings, config):
             raise ValueError("DeepSeek Codex 子智能体 codexHome 必须使用绝对路径")
         codex = codex.resolve()
         native_peers = [home, launch, Path(settings["workspace"]).resolve(),
-                        (Path.home() / ".codex").resolve(), (Path.home() / ".dsh").resolve(),
+                        (Path.home() / ".dsh").resolve(),
                         (manager.directory / "backend/agy-launch").resolve()] + [
             Path(settings.get(key, manager.directory / fallback)).resolve()
             for key, fallback in MODEL_DIRECTORIES if key not in ("codexHome", "deepseekHome")
         ]
         if any(overlap(codex, peer) for peer in native_peers):
-            raise ValueError("DeepSeek Codex 子智能体状态不能与工作目录、其他后端或桌面 .codex 目录重叠")
+            raise ValueError("DeepSeek Codex 子智能体状态不能与工作目录或其他后端目录重叠")
     if settings.get("deepseekBinary"):
         binary = Path(settings["deepseekBinary"])
         if not binary.is_absolute() or not binary.is_file() or not os.access(binary, os.X_OK):

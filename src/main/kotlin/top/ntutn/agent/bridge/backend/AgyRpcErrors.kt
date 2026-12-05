@@ -2,15 +2,24 @@ package top.ntutn.agent.bridge.backend
 
 import com.google.gson.JsonObject
 import java.io.IOException
+import top.ntutn.agent.bridge.bounded
 import top.ntutn.agent.bridge.string
 
-/** Retain fixed diagnostics only; never retain the upstream error body. */
 internal class AgyRpcFailure(
     val code: Int?,
     val reason: Reason,
     val method: String,
     val rpcId: Long,
-) : IOException("AGY ACP rejected method=$method rpcId=$rpcId code=$code reason=$reason") {
+    val detail: String = "",
+) :
+    IOException(
+        "AGY ACP rejected method=$method rpcId=$rpcId code=$code reason=$reason" +
+            if (detail.isNotBlank()) {
+                " detail=$detail"
+            } else {
+                ""
+            }
+    ) {
     enum class Reason {
         MISSING,
         INVALID,
@@ -62,7 +71,14 @@ internal fun agyRpcFailure(error: JsonObject, method: String, rpcId: Long): AgyR
                 AgyRpcFailure.Reason.UNKNOWN
             }
         }
-    return AgyRpcFailure(code, reason, method, rpcId)
+    val rawDetail =
+        listOfNotNull(
+                error.string("message")?.takeIf { it.isNotBlank() },
+                data?.toString()?.takeIf { it.isNotBlank() },
+            )
+            .joinToString(" | ")
+            .let { bounded(it, 1000) }
+    return AgyRpcFailure(code, reason, method, rpcId, rawDetail)
 }
 
 private fun agyExternalFailure(message: String, data: JsonObject?): Boolean {

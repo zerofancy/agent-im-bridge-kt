@@ -72,7 +72,7 @@ class DeepSeekCodexConfigurationTest {
     }
 
     @Test
-    fun `enabled native state cannot overlap project other backends or desktop state`() {
+    fun `enabled native state cannot overlap project or other backends and allows system codex`() {
         Files.createDirectory(temp.resolve("work"))
         val env = RuntimeEnvironment(temp, "dev", "r-test")
         for (home in
@@ -81,7 +81,6 @@ class DeepSeekCodexConfigurationTest {
                 env.directory.resolve("backend/opencode"),
                 env.directory.resolve("backend/doubao"),
                 env.directory.resolve("backend/deepseek"),
-                Path.of(System.getProperty("user.home"), ".codex"),
             )) {
             settings(env, home)
             assertFailsWith<IllegalArgumentException>(home.toString()) { env.validate(config()) }
@@ -89,6 +88,7 @@ class DeepSeekCodexConfigurationTest {
         settings(env, Path.of("relative-native-home"))
         assertFailsWith<IllegalArgumentException> { env.validate(config()) }
         settings(env, Path.of(System.getProperty("user.home"), ".codex"))
+        env.validate(config(enabled = true))
         env.validate(config(enabled = false))
     }
 }

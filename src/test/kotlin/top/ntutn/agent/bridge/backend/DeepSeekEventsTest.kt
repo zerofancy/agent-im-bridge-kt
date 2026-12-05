@@ -51,4 +51,64 @@ class DeepSeekEventsTest {
             assertIs<AgentResult.Failure>(events.result("cancelled")).kind,
         )
     }
+
+    @Test
+    fun `thoughts usage and tool updates emit detailed progress without entering final answer`() {
+        val runEvents = mutableListOf<AgentRunEvent>()
+        val handle = AgentRunHandle().apply { onRunEvent = { runEvents += it } }
+        val events = DeepSeekEvents("session", handle)
+        assertTrue(
+            events.accept(
+                json(
+                    "sessionUpdate" to "agent_thought_chunk",
+                    "messageId" to "m1",
+                    "content" to json("type" to "text", "text" to "Inspecting build configuration"),
+                )
+            )
+        )
+        assertTrue(
+            events.accept(
+                json("sessionUpdate" to "usage_update", "used" to 99000, "size" to 1048576)
+            )
+        )
+        assertTrue(
+            events.accept(
+                json(
+                    "sessionUpdate" to "tool_call",
+                    "toolCallId" to "call-1",
+                    "title" to "read",
+                    "status" to "in_progress",
+                    "rawInput" to json("file_path" to "src/Main.kt", "limit" to 50),
+                )
+            )
+        )
+        assertTrue(
+            events.accept(
+                json(
+                    "sessionUpdate" to "tool_call_update",
+                    "toolCallId" to "call-1",
+                    "status" to "completed",
+                )
+            )
+        )
+        assertTrue(events.accept(chunk("m2", "text", "final answer")))
+        val result = assertIs<AgentResult.Success>(events.result("end_turn"))
+        assertEquals("final answer", result.text)
+        assertFalse(result.text.contains("Inspecting build configuration"))
+        assertTrue(runEvents.any { it.kind == AgentRunEvent.Kind.START })
+        assertTrue(
+            runEvents.any {
+                it.kind == AgentRunEvent.Kind.TEXT &&
+                    it.thought &&
+                    it.text.contains("Inspecting build configuration")
+            }
+        )
+        assertTrue(
+            runEvents.any {
+                it.kind == AgentRunEvent.Kind.STATUS && it.text.contains("上下文 99k / 1048k（9%）")
+            }
+        )
+        val toolEnd = runEvents.last { it.kind == AgentRunEvent.Kind.TOOL_END }
+        assertTrue(toolEnd.text.contains("read src/Main.kt (limit=50)"))
+    }
 }

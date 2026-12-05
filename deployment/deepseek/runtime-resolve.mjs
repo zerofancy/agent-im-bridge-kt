@@ -14,6 +14,18 @@ function anchorUrl() {
 
 export const systemRequire = createRequire(anchorUrl());
 
+function resolveSystemPath(name) {
+    try {
+        return systemRequire.resolve(name);
+    } catch (error) {
+        if (error?.code !== 'MODULE_NOT_FOUND') {
+            throw error;
+        }
+        const basePackage = systemRequire.resolve('@deepseek-ai/dsh-base/package.json');
+        return createRequire(basePackage).resolve(name);
+    }
+}
+
 export async function loadSystem(name) {
-    return import(pathToFileURL(systemRequire.resolve(name)).href);
+    return import(pathToFileURL(resolveSystemPath(name)).href);
 }

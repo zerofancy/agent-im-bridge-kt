@@ -163,7 +163,7 @@ python deployment/bridgectl.py deploy-status <部署编号>
 ./bridgectl init --env prod
 ```
 
-向导使用构建产物发布的不可变快照，选择平台并引导绑定独立机器人；飞书可在授权页面选择或创建应用。误选 dev 机器人会拒绝初始化。默认创建 `~/.agent-im-bridge-kt/environments/prod/workspace` 和 prod 独立模型目录，并按需引导 Codex 登录，不复制 dev 凭据或模型状态。可用 `--workspace /absolute/path` 指定与 dev 分离的工作目录，用 `--release r-版本` 指定已有快照。
+向导使用构建产物发布的不可变快照，选择平台并引导绑定独立机器人；飞书可在授权页面选择或创建应用。误选 dev 机器人会拒绝初始化。默认创建 `~/.agent-im-bridge-kt/environments/prod/workspace` 与 prod 运行目录，后端登录态直接复用系统登录态，不复制 dev 机器人配置或工作目录。可用 `--workspace /absolute/path` 指定与 dev 分离的工作目录，用 `--release r-版本` 指定已有快照。
 
 取消绑定不会留下配置；模型登录取消后，再运行同一命令会复用已保存配置并继续登录。已有配置不覆盖，损坏配置报错。新配置默认只读。初始化完成不会启动服务；使用向导输出的发布版本启动：
 
@@ -197,7 +197,7 @@ python deployment/bridgectl.py deploy-status <部署编号>
 
 `dev` 不自动编译。已有配置会直接复用；损坏或不完整的配置不会自动覆盖。交互授权只在前台终端执行，launchd 重启不会弹出授权页面。自动化仍可使用 `bridgectl init --env dev --workspace <独立目录> --config <配置 JSON>` 预先导入配置。
 
-调试与正式环境的 app ID、模型状态和默认工作目录不能重叠；环境路径经过符号链接解析后再次校验。构建仅修改 build，正式快照继续运行；dev 不停止 prod，不复制正式凭据或会话。这是同一系统账号下的操作隔离，不是针对恶意进程的权限沙箱。
+调试与正式环境的 app ID、默认工作目录与实例运行目录不能重叠；环境路径经过符号链接解析后再次校验。后端登录态复用系统登录态，不需要按实例隔离登录态。构建仅修改 build，正式快照继续运行；dev 不停止 prod，不复制正式机器人配置或会话。这是同一系统账号下的操作隔离，不是针对恶意进程的权限沙箱。
 
 ## 异常恢复与诊断
 

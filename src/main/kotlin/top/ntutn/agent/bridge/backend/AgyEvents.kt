@@ -18,6 +18,7 @@ internal class AgyEvents(private val session: String, private val handle: AgentR
 
     private val tools = linkedMapOf<String, Tool>()
     private val seenTools = mutableSetOf<String>()
+    private val pendingTools = mutableSetOf<String>()
     private var separateThought = false
     private var segment = 0
     private var afterTool = false
@@ -46,6 +47,7 @@ internal class AgyEvents(private val session: String, private val handle: AgentR
                 text.append(delta)
                 afterTool = true
                 tracker.text("agy-text-$segment", text.toString(), false, session, handle.requestId)
+                emitStatus("正在生成回复…")
             }
             "agent_thought_chunk" -> {
                 val content = update.objectValue("content") ?: return false
@@ -65,6 +67,7 @@ internal class AgyEvents(private val session: String, private val handle: AgentR
                         handle.requestId,
                         true,
                     )
+                    emitStatus("模型思考中…")
                 }
             }
             "tool_call",
@@ -118,14 +121,27 @@ internal class AgyEvents(private val session: String, private val handle: AgentR
                 }
                 tools[id] = tool
                 val status = update.string("status")
+                val done = status in setOf("completed", "failed")
+                if (done) {
+                    pendingTools.remove(id)
+                } else {
+                    pendingTools.add(id)
+                }
                 tracker.tool(
                     id,
                     label,
-                    status in setOf("completed", "failed"),
+                    done,
                     status == "failed",
                     session,
                     handle.requestId,
                     title,
+                )
+                emitStatus(
+                    if (pendingTools.isNotEmpty()) {
+                        "正在执行工具 $title"
+                    } else {
+                        "工具已完成，等待模型思考下一步…"
+                    }
                 )
             }
             "bridge_output_overflow" -> {
@@ -170,6 +186,23 @@ internal class AgyEvents(private val session: String, private val handle: AgentR
                 )
             )
         }
+    }
+
+    private fun emitStatus(phase: String) {
+        val label =
+            if (seenTools.isNotEmpty()) {
+                "$phase · 已调用 ${seenTools.size} 次工具"
+            } else {
+                phase
+            }
+        handle.onRunEvent(
+            AgentRunEvent(
+                AgentRunEvent.Kind.STATUS,
+                text = label,
+                threadId = session,
+                turnId = handle.requestId,
+            )
+        )
     }
 
     fun result(stopReason: String?): AgentResult {

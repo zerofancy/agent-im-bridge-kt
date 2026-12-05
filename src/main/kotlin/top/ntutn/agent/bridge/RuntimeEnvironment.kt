@@ -252,7 +252,6 @@ data class RuntimeEnvironment(val root: Path, val name: String, val release: Str
                         deepseek,
                         launch,
                         real(Path.of(own["workspace"].asString)),
-                        real(Path.of(System.getProperty("user.home"), ".codex")),
                         real(Path.of(System.getProperty("user.home"), ".dsh")),
                         real(directory.resolve("backend/agy-launch")),
                     ) +
@@ -271,7 +270,7 @@ data class RuntimeEnvironment(val root: Path, val name: String, val release: Str
                                 )
                             }
                 require(nativePeers.none { overlap(codex, it) }) {
-                    "DeepSeek Codex 子智能体状态必须独立于工作目录、其他后端与桌面 ~/.codex"
+                    "DeepSeek Codex 子智能体状态必须独立于工作目录与其他后端目录"
                 }
             }
         }

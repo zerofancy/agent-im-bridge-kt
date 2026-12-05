@@ -1,6 +1,5 @@
 package top.ntutn.agent.bridge.backend
 
-/** Retains fixed diagnostic vocabulary only, never an external stderr line or payload. */
 internal class DeepSeekDiagnostics {
     @Volatile
     var bytes: Long = 0
@@ -10,10 +9,16 @@ internal class DeepSeekDiagnostics {
     var category = "UNKNOWN"
         private set
 
+    @Volatile
+    var tail = ""
+        private set
+
     private var suffix = ""
 
     fun accept(buffer: ByteArray, count: Int) {
         bytes += count
+        val chunk = String(buffer, 0, count, Charsets.UTF_8)
+        tail = (tail + chunk).takeLast(1000)
         val ascii =
             buildString(count) {
                 for (index in 0 until count) {

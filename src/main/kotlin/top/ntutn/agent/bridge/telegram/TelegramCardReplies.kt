@@ -1,6 +1,5 @@
 package top.ntutn.agent.bridge.telegram
 
-import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import java.io.IOException
 import java.util.UUID
@@ -25,6 +24,8 @@ class TelegramCardReplies(
         var message: ReplyRoute? = null
         var rich = true
         var progress = AgentProgress()
+        val startedAtNanos = System.nanoTime()
+        var lastProgressAtNanos = startedAtNanos
         var lastRendered: String? = null
         var lastSentAt = 0L
         var finalized = false
@@ -88,15 +89,16 @@ class TelegramCardReplies(
 
     override suspend fun progress(card: CardReference, progress: AgentProgress) {
         val state = state(card)
-        state.progress = progress
+        if (progress != state.progress) {
+            state.progress = progress
+            state.lastProgressAtNanos = System.nanoTime()
+        }
         update(state, force = false)
     }
 
     override suspend fun refresh(card: CardReference) {
         val state = state(card)
-        if (state.message == null) {
-            update(state, force = true)
-        }
+        update(state, force = state.message == null)
     }
 
     private fun linked(state: State, text: String): String =
@@ -106,16 +108,28 @@ class TelegramCardReplies(
         if (state.finalized || System.nanoTime() < state.retryAt) {
             return
         }
+        val now = System.nanoTime()
+        val statusText =
+            telegramStreamingStatus(
+                (now - state.startedAtNanos) / 1_000_000_000L,
+                (now - state.lastProgressAtNanos) / 1_000_000_000L,
+            )
         val rich =
             TelegramRichReply.render(
                 linked(state, state.progress.answer),
                 state.progress.process,
-                "正在处理",
+                statusText,
                 true,
             )
-        val plain =
-            bounded(linked(state, state.progress.answer).ifBlank { state.progress.process }, 3500)
+        val plainBody =
+            bounded(linked(state, state.progress.answer).ifBlank { state.progress.process }, 3400)
                 .ifBlank { "正在处理…" }
+        val plain =
+            if (statusText == "正在处理") {
+                plainBody
+            } else {
+                "$statusText\n\n$plainBody"
+            }
         val serialized =
             if (state.rich) {
                 rich.toString()
@@ -449,41 +463,4 @@ internal object TelegramRichReply {
             )
             addProperty("skip_entity_detection", true)
         }
-}
-
-/**
- * Read the server's structured representation, never interpret a quoted rich block as an
- * instruction.
- */
-internal fun telegramRichPlainText(value: JsonElement): String {
-    fun read(node: JsonElement?, depth: Int): String {
-        if (node == null || node.isJsonNull || depth > 24) {
-            return ""
-        }
-        if (node.isJsonPrimitive) {
-            return node.asString
-        }
-        if (node.isJsonArray) {
-            return node.asJsonArray.joinToString("") { read(it, depth + 1) }
-        }
-        val obj = node.asJsonObject
-        if (obj.has("blocks")) {
-            return obj.getAsJsonArray("blocks").joinToString("\n\n") { read(it, depth + 1) }
-        }
-        if (obj.has("cells")) {
-            return obj.getAsJsonArray("cells").joinToString("\n") { row ->
-                row.asJsonArray.joinToString(" | ") { read(it, depth + 1) }
-            }
-        }
-        if (obj.has("items")) {
-            return obj.getAsJsonArray("items").joinToString("\n") { read(it, depth + 1) }
-        }
-        val text = read(obj.get("text"), depth + 1)
-        return if (obj.has("url")) {
-            "$text (${obj["url"].asString})"
-        } else {
-            text
-        }
-    }
-    return read(value, 0)
 }

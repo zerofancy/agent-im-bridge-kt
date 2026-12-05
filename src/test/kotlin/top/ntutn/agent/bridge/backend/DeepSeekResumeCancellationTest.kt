@@ -191,7 +191,7 @@ class DeepSeekResumeCancellationTest {
             Files.writeString(temp.resolve("release-resume"), "yes")
             val error = assertIs<DeepSeekRpcFailure>(withTimeout(2_000) { failed.await() })
             assertEquals(DeepSeekRpcFailure.Reason.UNKNOWN, error.reason)
-            assertFalse(error.toString().contains("SECRET"))
+            assertTrue(error.detail.isNotBlank())
             assertFalse(success)
             assertTrue(client.healthy())
         } finally {

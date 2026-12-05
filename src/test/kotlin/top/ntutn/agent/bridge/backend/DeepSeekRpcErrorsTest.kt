@@ -8,21 +8,22 @@ class DeepSeekRpcErrorsTest {
         deepSeekRpcFailure(json("code" to code, "message" to detail), method, 42)
 
     @Test
-    fun `known upstream turn failures classify without retaining provider text`() {
+    fun `known upstream turn failures classify and retain diagnostic detail`() {
         for ((message, category) in
             listOf(
-                "Invalid OAuth token for this user request SECRET" to
-                    DeepSeekRpcFailure.Category.AUTH,
-                "OAuth token request denied SECRET" to DeepSeekRpcFailure.Category.AUTH,
-                "authentication_unavailable SECRET" to DeepSeekRpcFailure.Category.AUTH,
+                "Invalid OAuth token for this user request" to DeepSeekRpcFailure.Category.AUTH,
+                "OAuth token request denied" to DeepSeekRpcFailure.Category.AUTH,
+                "authentication_unavailable" to DeepSeekRpcFailure.Category.AUTH,
                 "DeepSeek Messages request failed (401)" to DeepSeekRpcFailure.Category.AUTH,
-                "HTTP 429 SECRET" to DeepSeekRpcFailure.Category.RATE_LIMIT,
-                "rate_limit_error SECRET" to DeepSeekRpcFailure.Category.RATE_LIMIT,
-                "Insufficient Balance SECRET" to DeepSeekRpcFailure.Category.QUOTA,
-                "HTTP 402 SECRET" to DeepSeekRpcFailure.Category.QUOTA,
+                "HTTP 429" to DeepSeekRpcFailure.Category.RATE_LIMIT,
+                "rate_limit_error" to DeepSeekRpcFailure.Category.RATE_LIMIT,
+                "Insufficient Balance" to DeepSeekRpcFailure.Category.QUOTA,
+                "HTTP 402" to DeepSeekRpcFailure.Category.QUOTA,
                 "DeepSeek Messages transport failed" to DeepSeekRpcFailure.Category.NETWORK,
-                "ECONNRESET SECRET" to DeepSeekRpcFailure.Category.NETWORK,
+                "ECONNRESET" to DeepSeekRpcFailure.Category.NETWORK,
                 "DeepSeek Messages request failed (503)" to DeepSeekRpcFailure.Category.SERVER,
+                "Provider finish_reason: content_filter" to DeepSeekRpcFailure.Category.PROVIDER,
+                "context_length_exceeded" to DeepSeekRpcFailure.Category.PROVIDER,
             )) {
             val error = failure("Internal error: turn failed: $message")
             assertEquals(category, error.category, message)
@@ -30,8 +31,8 @@ class DeepSeekRpcErrorsTest {
             assertTrue(error.admittedTurnEnded)
             assertEquals("session/prompt", error.method)
             assertEquals(42, error.rpcId)
-            assertFalse(error.toString().contains("SECRET"))
-            assertFalse(error.toString().contains(message))
+            assertTrue(error.detail.contains(message))
+            assertTrue(error.toString().contains(message))
         }
     }
 
@@ -72,13 +73,13 @@ class DeepSeekRpcErrorsTest {
 
     @Test
     fun `missing-session hints cannot be injected through arbitrary prompt errors`() {
-        val missing = "Invalid params: session is not resumable: SECRET"
+        val missing = "Invalid params: session is not resumable: missing-id"
         assertEquals(
             DeepSeekRpcFailure.Reason.MISSING,
             failure(missing, "session/resume", -32602).reason,
         )
         assertEquals(DeepSeekRpcFailure.Reason.UNKNOWN, failure(missing).reason)
         assertEquals(DeepSeekRpcFailure.Reason.INVALID, failure(missing, code = -32602).reason)
-        assertFalse(failure(missing, "session/resume", -32602).toString().contains("SECRET"))
+        assertTrue(failure(missing, "session/resume", -32602).detail.contains("missing-id"))
     }
 }

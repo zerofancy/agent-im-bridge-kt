@@ -263,12 +263,13 @@ private constructor(
                 val failure = doubaoRpcFailure(error, pendingReply.method, id)
                 LoggerFactory.getLogger("top.ntutn.agent.bridge")
                     .warn(
-                        "Doubao ACP rejected pid={} rpcId={} method={} code={} uncertain={}",
+                        "Doubao ACP rejected pid={} rpcId={} method={} code={} uncertain={} detail={}",
                         process.pid(),
                         id,
                         failure.method,
                         failure.code,
                         failure.uncertain,
+                        failure.detail,
                     )
                 reply.completeExceptionally(failure)
             } else {

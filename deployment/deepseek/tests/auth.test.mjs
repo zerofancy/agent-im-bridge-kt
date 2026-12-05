@@ -30,6 +30,17 @@ test('Codex subscription authentication describes a scoped OAuth record without 
     assert.deepEqual(result, { configured: true, kind: 'grant', writable: true });
 });
 
+test('catalog pi-ai API-key provider describes its managed key reference', async () => {
+    const result = await describeAuthentication('xiaomi', {
+        async describe(reference) {
+            assert.equal(reference, 'XIAOMI_API_KEY');
+            return { configured: true, source: 'file', writable: true, value: 'must not escape' };
+        },
+        readRecord() { throw new Error('must not read credential payload'); },
+    }, { ...references, providerAuth: { env: ['XIAOMI_API_KEY'], oauth: false } });
+    assert.deepEqual(result, { configured: true, source: 'file', writable: true });
+});
+
 test('missing Codex login remains unconfigured and unsupported providers fail closed', async () => {
     const result = await describeAuthentication('openai-codex', {
         async describeRecord() { return { configured: false, writable: true }; },

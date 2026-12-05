@@ -54,14 +54,15 @@ class DeepSeekNativeCodexTests(unittest.TestCase):
                 setup.validate_configuration(self.manager, self.settings,
                                              {"backend": "deepseek", "deepseekCodexModel": value})
 
-    def test_enabled_child_home_cannot_share_workspace_other_backend_or_desktop(self):
+    def test_enabled_child_home_cannot_share_workspace_or_other_backend_and_allows_system_codex(self):
         native = {"backend": "deepseek", "deepseekCodexEnabled": True}
         desktop = self.root / "desktop-user/.codex"
         with patch.object(Path, "home", return_value=desktop.parent):
             for home in (self.root / "workspace", self.manager.directory / "backend/opencode",
-                         self.manager.directory / "backend/doubao", desktop, desktop / "nested"):
+                         self.manager.directory / "backend/doubao"):
                 with self.subTest(home=home), self.assertRaisesRegex(ValueError, "Codex 子智能体"):
                     setup.validate_configuration(self.manager, dict(self.settings, codexHome=str(home)), native)
+            setup.validate_configuration(self.manager, dict(self.settings, codexHome=str(desktop)), native)
             setup.validate_configuration(self.manager, dict(self.settings, codexHome=str(desktop)),
                                          {"backend": "deepseek", "deepseekCodexEnabled": False})
         with self.assertRaisesRegex(ValueError, "绝对路径"):

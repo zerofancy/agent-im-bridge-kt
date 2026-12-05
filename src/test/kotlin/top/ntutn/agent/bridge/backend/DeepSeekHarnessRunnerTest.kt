@@ -402,7 +402,7 @@ class DeepSeekHarnessRunnerTest {
         }
 
     @Test
-    fun `auth failure waits for close confirmation and logs only fixed diagnostic fields`(): Unit =
+    fun `auth failure waits for close confirmation and logs diagnostic details`(): Unit =
         runBlocking {
             val logger =
                 org.slf4j.LoggerFactory.getLogger("top.ntutn.agent.bridge")
@@ -433,11 +433,9 @@ class DeepSeekHarnessRunnerTest {
                                 it.contains("code=-32603") &&
                                 it.contains("envelope=TURN_FAILED") &&
                                 it.contains("category=AUTH") &&
-                                it.contains("rpcId=")
+                                it.contains("rpcId=") &&
+                                it.contains("detail=")
                         }
-                    )
-                    assertTrue(
-                        logs.none { it.contains("SECRET") || it.contains("Invalid OAuth token") }
                     )
                 }
             } finally {

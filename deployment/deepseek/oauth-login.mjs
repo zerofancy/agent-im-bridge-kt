@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { createInterface } from 'node:readline/promises';
 import { spawn } from 'node:child_process';
-import { systemRequire } from './runtime-resolve.mjs';
+import { loadSystem, systemRequire } from './runtime-resolve.mjs';
 
 const args = process.argv.slice(2);
 const runtimeIndex = args.indexOf('--runtime-package');
@@ -16,8 +16,9 @@ const check = args.includes('--check');
 if (args.some((argument) => !['--no-open', '--check'].includes(argument)) || !process.env.DSH_HOME) {
     throw new Error('BRIDGE_DEEPSEEK_OAUTH_ARGUMENTS_REQUIRED');
 }
-const require = runtimePackage ? createRequire(runtimePackage) : systemRequire;
-const load = async (name) => import(pathToFileURL(require.resolve(name)).href);
+const load = runtimePackage
+    ? async (name) => import(pathToFileURL(createRequire(runtimePackage).resolve(name)).href)
+    : loadSystem;
 const { Context } = await load('@deepseek-ai/cordis');
 const { default: CredentialsLocal } = await load('@deepseek-ai/dsh-credentials-local');
 const { default: Authorization } = await load('@deepseek-ai/dsh-authorization');
@@ -68,7 +69,10 @@ function browserOrManualInput(prompt) {
 process.once('SIGINT', stop);
 process.once('SIGTERM', stop);
 try {
-    await ctx.plugin(CredentialsLocal, { dshHome: process.env.DSH_HOME, watch: false });
+    const credentialsConfig = process.env.BRIDGE_DEEPSEEK_CREDENTIALS_PATH
+        ? { path: process.env.BRIDGE_DEEPSEEK_CREDENTIALS_PATH, watch: false }
+        : { dshHome: process.env.DSH_HOME, watch: false };
+    await ctx.plugin(CredentialsLocal, credentialsConfig);
     await ctx.plugin(Authorization);
     await ctx.plugin(Llm);
     await ctx.plugin(PiAi, { providers: { 'openai-codex': {} } });

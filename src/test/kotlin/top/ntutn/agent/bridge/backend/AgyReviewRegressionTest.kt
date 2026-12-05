@@ -264,7 +264,7 @@ class AgyReviewRegressionTest {
         }
 
     @Test
-    fun `external classification is bounded to known vendor failures and never retains bodies`() {
+    fun `external classification is bounded to known vendor failures and retains diagnostic detail`() {
         for (method in listOf("session/new", "session/resume", "session/prompt")) {
             for (message in
                 listOf(
@@ -275,12 +275,13 @@ class AgyReviewRegressionTest {
                 )) {
                 val error =
                     agyRpcFailure(
-                        json("code" to -32603, "message" to message + " SECRET"),
+                        json("code" to -32603, "message" to "$message detail"),
                         method,
                         1,
                     )
                 assertEquals(AgyRpcFailure.Reason.EXTERNAL, error.reason)
-                assertFalse(error.toString().contains("SECRET"))
+                assertTrue(error.detail.contains(message))
+                assertTrue(error.toString().contains(message))
             }
         }
         assertEquals(

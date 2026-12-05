@@ -3,9 +3,9 @@ package top.ntutn.agent.bridge.backend
 import com.google.gson.JsonObject
 import java.io.IOException
 import java.util.Locale
+import top.ntutn.agent.bridge.bounded
 import top.ntutn.agent.bridge.string
 
-/** Only fixed classifications survive the RPC boundary; server text is never retained. */
 internal class DeepSeekRpcFailure(
     val code: Int?,
     val reason: Reason,
@@ -13,9 +13,15 @@ internal class DeepSeekRpcFailure(
     val rpcId: Long,
     val envelope: Envelope,
     val category: Category,
+    val detail: String = "",
 ) :
     IOException(
-        "DeepSeek ACP rejected request method=$method rpcId=$rpcId code=$code envelope=$envelope category=$category"
+        "DeepSeek ACP rejected request method=$method rpcId=$rpcId code=$code envelope=$envelope category=$category" +
+            if (detail.isNotBlank()) {
+                " detail=$detail"
+            } else {
+                ""
+            }
     ) {
     enum class Reason {
         MISSING,
@@ -41,6 +47,7 @@ internal class DeepSeekRpcFailure(
         QUOTA,
         NETWORK,
         SERVER,
+        PROVIDER,
         SESSION_MISSING,
         SESSION_BUSY,
         DIRECTORY,
@@ -137,7 +144,14 @@ internal fun deepSeekRpcFailure(
                 DeepSeekRpcFailure.Reason.EXTERNAL
             }
         }
-    return DeepSeekRpcFailure(code, reason, method, rpcId, envelope, category)
+    val rawDetail =
+        listOfNotNull(
+                message.takeIf { it.isNotBlank() },
+                error["data"]?.takeUnless { it.isJsonNull }?.toString()?.takeIf { it.isNotBlank() },
+            )
+            .joinToString(" | ")
+            .let { bounded(it, 1000) }
+    return DeepSeekRpcFailure(code, reason, method, rpcId, envelope, category, rawDetail)
 }
 
 private const val TURN_PREFIX = "Internal error: turn failed: "
@@ -192,12 +206,20 @@ private fun externalTurnFailure(message: String): DeepSeekRpcFailure.Category {
         status == 408 ||
             detail == "deepseek messages transport failed" ||
             detail == "deepseek messages stream idle timeout" ||
-            Regex("\\b(?:econnreset|etimedout|eai_again|econnrefused|enotfound)\\b")
+            Regex("\\b(?:econnreset|etimedout|eai_again|econnrefused|enotfound|fetch failed|socket hang up)\\b")
                 .containsMatchIn(detail) -> {
             DeepSeekRpcFailure.Category.NETWORK
         }
         status != null && status >= 500 -> {
             DeepSeekRpcFailure.Category.SERVER
+        }
+        status == 413 ||
+            detail.contains("provider finish_reason:") ||
+            Regex(
+                    "\\b(?:content[_ ]filter|content[_ ]policy|safety[_ ]filter|context[_ ]length[_ ]exceeded|context window exceeded|maximum context length)\\b"
+                )
+                .containsMatchIn(detail) -> {
+            DeepSeekRpcFailure.Category.PROVIDER
         }
         else -> {
             DeepSeekRpcFailure.Category.UNKNOWN

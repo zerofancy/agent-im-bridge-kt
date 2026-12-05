@@ -106,6 +106,22 @@ def validate_profiles(home: Path, profile: str) -> None:
             raise LaunchError("BRIDGE_DEEPSEEK_CUSTOM_PROFILE_REJECTED")
 
 
+def pi_ai_providers(provider: str, credentials_path: Path) -> dict[str, dict]:
+    providers: dict[str, dict] = {}
+    if provider not in {"deepseek-official", "deepseek-account"}:
+        providers[provider] = {}
+    providers.setdefault("openai-codex", {})
+    try:
+        text = credentials_path.read_text(encoding="utf-8")
+    except OSError:
+        text = ""
+    for match in re.finditer(r"^\s*llm-pi-ai/([a-z0-9][a-z0-9-]*)\s*:", text, re.MULTILINE):
+        providers.setdefault(match.group(1), {})
+    if re.search(r"^\s*XIAOMI_API_KEY\s*:", text, re.MULTILINE):
+        providers.setdefault("xiaomi", {})
+    return providers
+
+
 def controlled_environment(original: dict) -> dict:
     env = {key: value for key, value in original.items() if key in SYSTEM_ENV or key.startswith("LC_")}
     for key in ("DSH_HOME", "DSH_AGENTS_HOME", "BRIDGE_DEEPSEEK_NODE"):
@@ -113,6 +129,13 @@ def controlled_environment(original: dict) -> dict:
         if not raw or not Path(raw).is_absolute():
             raise LaunchError("BRIDGE_DEEPSEEK_EXPLICIT_PATH_REQUIRED")
         env[key] = str(Path(raw).resolve())
+    credentials_raw = original.get("BRIDGE_DEEPSEEK_CREDENTIALS_PATH")
+    if credentials_raw is not None:
+        if not credentials_raw or not Path(credentials_raw).is_absolute():
+            raise LaunchError("BRIDGE_DEEPSEEK_EXPLICIT_PATH_REQUIRED")
+        env["BRIDGE_DEEPSEEK_CREDENTIALS_PATH"] = str(Path(credentials_raw).resolve())
+    else:
+        env["BRIDGE_DEEPSEEK_CREDENTIALS_PATH"] = str((Path.home() / ".dsh" / ".credentials.yaml").resolve())
     mode = original.get("BRIDGE_DEEPSEEK_SANDBOX_MODE", "read-only")
     if mode not in MODES:
         raise LaunchError("BRIDGE_DEEPSEEK_INVALID_SANDBOX_MODE")
@@ -123,6 +146,10 @@ def controlled_environment(original: dict) -> dict:
         if not value or len(value) > 256 or any(ord(character) < 32 for character in value):
             raise LaunchError("BRIDGE_DEEPSEEK_INVALID_MODEL_ROUTE")
         env[key] = value
+    env["BRIDGE_DEEPSEEK_PI_AI_PROVIDERS"] = json.dumps(
+        pi_ai_providers(env["BRIDGE_DEEPSEEK_PROVIDER"], Path(env["BRIDGE_DEEPSEEK_CREDENTIALS_PATH"])),
+        sort_keys=True,
+    )
     codex_enabled = original.get("BRIDGE_DEEPSEEK_CODEX_ENABLED", "0")
     if codex_enabled not in {"0", "1"}:
         raise LaunchError("BRIDGE_DEEPSEEK_CODEX_CONFIGURATION_INVALID")
@@ -137,8 +164,7 @@ def controlled_environment(original: dict) -> dict:
         if not raw or not Path(raw).is_absolute():
             raise LaunchError("BRIDGE_DEEPSEEK_CODEX_CONFIGURATION_INVALID")
         codex_home = Path(raw).resolve()
-        peers = [Path(env["DSH_HOME"]), Path(env["DSH_AGENTS_HOME"]), Path.cwd().resolve(),
-                 (Path.home() / ".codex").resolve()]
+        peers = [Path(env["DSH_HOME"]), Path(env["DSH_AGENTS_HOME"]), Path.cwd().resolve()]
         if any(codex_home == peer or codex_home in peer.parents or peer in codex_home.parents for peer in peers):
             raise LaunchError("BRIDGE_DEEPSEEK_CODEX_CONFIGURATION_INVALID")
         env["BRIDGE_DEEPSEEK_CODEX_HOME"] = str(codex_home)

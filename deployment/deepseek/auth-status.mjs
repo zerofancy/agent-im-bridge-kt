@@ -4,13 +4,28 @@ import { loadSystem } from './runtime-resolve.mjs';
 const { Context } = await loadSystem('@deepseek-ai/cordis');
 const { default: CredentialsLocal } = await loadSystem('@deepseek-ai/dsh-credentials-local');
 const { credentialRef, credentialKey } = await loadSystem('@deepseek-ai/dsh-credentials');
+const provider = process.env.BRIDGE_DEEPSEEK_PROVIDER ?? 'deepseek-official';
+const credentialsConfig = process.env.BRIDGE_DEEPSEEK_CREDENTIALS_PATH
+    ? { path: process.env.BRIDGE_DEEPSEEK_CREDENTIALS_PATH, watch: false }
+    : { dshHome: process.env.DSH_HOME, watch: false };
 const ctx = new Context();
-const fiber = ctx.plugin(CredentialsLocal, { dshHome: process.env.DSH_HOME, watch: false });
+await ctx.plugin(CredentialsLocal, credentialsConfig);
+let providerAuth;
 try {
-    await fiber;
-    const info = await describeAuthentication(process.env.BRIDGE_DEEPSEEK_PROVIDER ?? 'deepseek-official',
-        ctx.credentials, { credentialRef, credentialKey });
+    if (provider !== 'deepseek-official' && provider !== 'openai-codex') {
+        const { default: Llm } = await loadSystem('@deepseek-ai/dsh-llm');
+        const PiAi = await loadSystem('@deepseek-ai/dsh-llm-pi-ai');
+        await ctx.plugin(Llm);
+        await ctx.plugin(PiAi, { providers: {} });
+        const entry = ctx.llm.listConfigurableProviders().find((item) => item.provider === provider);
+        providerAuth = entry?.nativeAuth;
+    }
+    const info = await describeAuthentication(provider, ctx.credentials, {
+        credentialRef,
+        credentialKey,
+        providerAuth,
+    });
     process.stdout.write(JSON.stringify(info));
 } finally {
-    await fiber.dispose();
+    await ctx.fiber.dispose();
 }

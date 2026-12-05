@@ -175,11 +175,12 @@ internal class DeepSeekAcpClient private constructor(val process: Process) {
             withTimeoutOrNull(200) { stderrReader?.join() }
             LoggerFactory.getLogger("top.ntutn.agent.bridge")
                 .info(
-                    "DeepSeek ACP exited pid={} exitCode={} stderrBytes={} category={}",
+                    "DeepSeek ACP exited pid={} exitCode={} stderrBytes={} category={} stderr={}",
                     process.pid(),
                     process.exitValue(),
                     diagnostics.bytes,
                     diagnostics.category,
+                    diagnostics.tail.trim(),
                 )
             breakTransport()
             exited.complete(Unit)
@@ -258,13 +259,14 @@ internal class DeepSeekAcpClient private constructor(val process: Process) {
                 val failure = deepSeekRpcFailure(error, pendingReply.method, id)
                 LoggerFactory.getLogger("top.ntutn.agent.bridge")
                     .warn(
-                        "DeepSeek ACP rejected pid={} rpcId={} method={} code={} envelope={} category={}",
+                        "DeepSeek ACP rejected pid={} rpcId={} method={} code={} envelope={} category={} detail={}",
                         process.pid(),
                         id,
                         failure.method,
                         failure.code,
                         failure.envelope,
                         failure.category,
+                        failure.detail,
                     )
                 reply.completeExceptionally(failure)
             } else {

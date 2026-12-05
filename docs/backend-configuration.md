@@ -75,9 +75,16 @@ V1 仅支持 full-access；`plan` 和 AGY terminal sandbox 不能替代项目的
 "deepseekModel": "deepseek-v4-flash"
 ```
 
-首次在前台运行 `./bridgectl dev` 或 `./bridgectl init --env prod`，选择 DeepSeek。向导检测 Node 24.9+，将解释器绝对路径保存到本环境 `runtime.json` 的 `deepseekNode`。DeepSeek API Key 使用独立 Web 配置入口；OpenAI Codex 通过官方 authorization flow 打开浏览器完成 ChatGPT OAuth，直接写入本环境 credential store。认证保存在 Harness 本环境状态目录，不能把凭据发到聊天中。守护重启不会触发交互登录。默认模型仅影响新会话；修改模型后重启，再 `/new` 使用新选择，旧会话保留已存模型。
+首次在前台运行 `./bridgectl dev` 或 `./bridgectl init --env prod`，选择 DeepSeek。向导检测 Node 24.9+，将解释器绝对路径保存到本环境 `runtime.json` 的 `deepseekNode`。登录态直接复用系统 `~/.dsh/.credentials.yaml`（支持 `deepseek-official`、`openai-codex` 以及 `xiaomi` 等 pi-ai 目录中的 provider），不强制按实例隔离登录态；未配置时再通过前台向导完成对应 provider 的 API Key 或 OAuth 授权。不能把凭据发到聊天中，守护重启不会触发交互登录。默认模型仅影响新会话；修改模型后重启，再 `/new` 使用新选择，旧会话保留已存模型。
 
-ChatGPT-6.1 Sol 的配置如下，后端仍为 DeepSeek Harness，由其 `openai-codex` 路由调用模型：
+通过 pi-ai 目录路由其他模型（例如 Xiaomi MiMo `mimo-v2.6-flash` 或 ChatGPT-6.1 Sol）的配置示例：
+
+```json
+"backend": "deepseek",
+"sandboxMode": "danger-full-access",
+"deepseekProvider": "xiaomi",
+"deepseekModel": "mimo-v2.6-flash"
+```
 
 ```json
 "backend": "deepseek",
@@ -86,11 +93,11 @@ ChatGPT-6.1 Sol 的配置如下，后端仍为 DeepSeek Harness，由其 `openai
 "deepseekModel": "gpt-6.1-sol"
 ```
 
-受控 profile 只为上述 OpenAI 路由加载固定的官方适配器，不复制桌面 profile 或允许用户插件层。向导用公开的 credential record 描述检查 OAuth 授权，仅显示是否已配置和记录类型，不读取或返回授权正文。其他 provider 的通用认证仍不在本版向导范围内。
+受控 profile 按配置的 `deepseekProvider` 启用对应的官方适配器，并将凭据源指向系统 `~/.dsh/.credentials.yaml`（可通过 `BRIDGE_DEEPSEEK_CREDENTIALS_PATH` 显式覆盖），不复制桌面 profile 或允许用户插件层。向导只读取公开的 credential 描述（是否已配置、来源或记录类型），不读取或返回凭据正文。
 
-认证记录存在不代表服务端仍接受它。明确的 OAuth 拒绝、限流、额度和网络失败会结束当前模型请求并返回失败，Bridge 保持运行；日志只保留 RPC 方法、编号、错误码和固定分类。未知内部异常仍交由 FatalErrorHandler 退出恢复，不能通过吞掉所有 `-32603` 错误掩盖策略或编程故障。已明确结束的失败轮次会完成初始化提交记录，关闭会话确认后才释放运行槽位。
+认证记录存在不代表服务端仍接受它。明确的 OAuth 拒绝、限流、额度和网络失败会结束当前模型请求并返回失败，Bridge 保持运行；日志记录 RPC 方法、编号、错误码、分类与原始错误详情以便排查。未知内部异常仍交由 FatalErrorHandler 退出恢复，不能通过吞掉所有 `-32603` 错误掩盖策略或编程故障。已明确结束的失败轮次会完成初始化提交记录，关闭会话确认后才释放运行槽位。
 
-模型目录默认 `environments/<环境>/backend/deepseek`，可通过 `runtime.json` 的 `deepseekHome` 指定绝对路径。Bridge 设置独立 `DSH_HOME`、附件/Agent 状态和临时目录，不使用桌面端 `~/.dsh`。其进程 cwd 是环境专用的 `backend/deepseek-launch`，聊天工作目录通过 ACP new/resume 显式传入；该启动目录不能包含 `.env`。外部供应商 Key、DSH 配置和 Node 注入环境不会被继承，遥测关闭。
+实例的运行目录默认位于 `environments/<环境>/backend/deepseek`（可通过 `runtime.json` 的 `deepseekHome` 指定绝对路径），用于存放本实例的会话、附件与临时状态；登录凭据复用系统 `~/.dsh/.credentials.yaml`。进程 cwd 是环境专用的 `backend/deepseek-launch`，聊天工作目录通过 ACP new/resume 显式传入；该启动目录不能包含 `.env`。外部环境变量中的 Key 和 Node 注入不会被继承，遥测关闭。
 
 API Key 向导会在交互终端显示完整的本地临时登录网址及 SSH 端口转发提示。远程使用时先将显示的端口转发到本机，再用完整网址打开；其中的临时 token 是启动认证所需，不要将网址写入服务日志或发到聊天中。配置入口始终只绑定回环地址，完成或取消后关闭自有进程。
 
@@ -115,7 +122,7 @@ DSH 内可启用原生 Codex 子智能体；父会话与主模型仍由 DSH 执�
 
 默认关闭，修改后重启生效。原生模型的源码缺省值为 `gpt-6-astra`；上述示例选择 `gpt-5.6-sol`。当前仅 `danger-full-access` 提供该工具；只读、工作区写模式不注册原生提供方，运行前的策略守卫也会拒绝调用。原生模型单独配置，不随 DSH 主模型切换；固定原生版本当前不支持 DSH 主模型的 `gpt-6.1-sol` ID。可以向 DSH 发送“用 Codex 审查当前项目，并汇总发现的问题”。每次委派使用全新临时 Codex 线程，不续接子任务上下文；父会话保留任务结果。
 
-Codex 使用同一环境的 `codexHome`（默认 `backend/codex`）原生登录，独立于 DSH 的 ChatGPT OAuth grant。将 `CODEX_HOME` 显式设置为该目录后运行 `codex login` / `codex login status`；Codex CLI 同样使用设备系统已安装版本。不会复制桌面或其他环境凭据；启用时拒绝与桌面 `~/.codex`、工作目录、DSH 状态或其他后端目录重叠。
+Codex 子智能体可通过 `runtime.json` 的 `codexHome` 直接指向系统 `~/.codex` 复用登录态（未设置时默认 `backend/codex`）；Codex CLI 同样使用设备系统已安装版本。配置时仅需避免与工作目录或其他后端运行目录重叠。
 
 子智能体插件与 Codex 来自设备系统安装，Bridge 不固定其版本、不打包平台 native 可执行文件，也不回退或锁定系统 PATH 之外的制品。Bridge 生命周期适配会先发原生中断，等待对应轮次终态后才关闭输入并回收空闲子进程；连接失效且仍存活时保持占用。整体 Bridge 退出仍按 5 秒期限清理自有进程树。原生 Codex 的推理与工具过程不透传为父会话正文。
 
@@ -139,7 +146,7 @@ Doubao 支持 `/new`、`/resume`。空 ACP 会话在首次 prompt 前不可跨�
 
 共享进程保留已打开会话，后续直接 prompt；已加载会话达到 64 个后停止向旧进程提交新任务，等待在途操作结束，再轮换并按需 load 历史。并发创建可短暂超过该软阈值，额外数量受在途操作量约束。轮换期间的等待可由 stop 取消。没有单会话 close RPC，不会为了某个聊天停止共享进程。
 
-`/stop` 使用原生 session/cancel，等待原 prompt 可信终态；停止未确认或连接失效但进程仍存活时保持占槽，不自动重放。整体退出才按统一 5 秒清理预算回收自身进程树。认证或 CLI 版本变化需重启 Bridge；错误诊断只保留固定字段，不输出外部错误正文。设计及实测限制见 [ACP 接入调研](doubao-acp-research.md)。
+`/stop` 使用原生 session/cancel，等待原 prompt 可信终态；停止未确认或连接失效但进程仍存活时保持占槽，不自动重放。整体退出才按统一 5 秒清理预算回收自身进程树。认证或 CLI 版本变化需重启 Bridge；日志记录错误码与原始错误详情以便排查。设计及实测限制见 [ACP 接入调研](doubao-acp-research.md)。
 
 ### OpenCode
 

@@ -15,9 +15,13 @@
   config:
     policy: never
 
+- id: credentials
+  config:
+    path: !!js process.env.BRIDGE_DEEPSEEK_CREDENTIALS_PATH
+
 - id: llm-pi-ai
   config:
-    providers: !!js "process.env.BRIDGE_DEEPSEEK_PROVIDER === 'openai-codex' ? { 'openai-codex': {} } : {}"
+    providers: !!js "JSON.parse(process.env.BRIDGE_DEEPSEEK_PI_AI_PROVIDERS || '{}')"
 
 - id: agent-loop
   config:

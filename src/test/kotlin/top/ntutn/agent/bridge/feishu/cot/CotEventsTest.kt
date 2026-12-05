@@ -21,7 +21,7 @@ class CotEventsTest {
     }
 
     @Test
-    fun `tool name and safe command reach the COT wire format`() {
+    fun `tool name and command reach the COT wire format`() {
         val codec = CotEvents("request")
         codec.accept(AgentRunEvent(AgentRunEvent.Kind.START))
         val start =
@@ -30,15 +30,14 @@ class CotEventsTest {
                     AgentRunEvent(
                         AgentRunEvent.Kind.TOOL_START,
                         "tool",
-                        "执行命令：git status --token secret",
+                        "执行命令：git status --short",
                         toolName = "commandExecution",
                     )
                 )
                 .first()
         val content = com.google.gson.JsonParser.parseString(start.string("content")).asJsonObject
         assertEquals("commandExecution", content.string("toolCallName"))
-        assertTrue(content.string("title")!!.contains("git status"))
-        assertFalse(start.toString().contains("secret"))
+        assertTrue(content.string("title")!!.contains("git status --short"))
     }
 
     @Test
@@ -86,18 +85,18 @@ class CotEventsTest {
     }
 
     @Test
-    fun `unsafe text and serialized size are bounded including escaped unicode`() {
-        val safe =
+    fun `progress text preserves paths commands links and stays bounded including escaped unicode`() {
+        val preserved =
             cotSafeText(
-                "Authorization: Bearer abc password=secret https://host/?token=hidden /Users/user/private ```code``` sk-testsecret " +
-                    "😀".repeat(1000)
+                "https://example.com /home/zero/project ```git status``` " + "😀".repeat(1000)
             )
-        for (secret in listOf("abc", "secret", "host", "/Users", "code")) {
-            assertFalse(safe.contains(secret))
-        }
+        assertTrue(preserved.contains("https://example.com"))
+        assertTrue(preserved.contains("/home/zero/project"))
+        assertTrue(preserved.contains("```git status```"))
+        assertTrue(preserved.endsWith("…（已截断）"))
         val codec = CotEvents("request")
         codec.accept(AgentRunEvent(AgentRunEvent.Kind.START))
-        val events = codec.accept(AgentRunEvent(AgentRunEvent.Kind.TEXT, "item", safe))
+        val events = codec.accept(AgentRunEvent(AgentRunEvent.Kind.TEXT, "item", preserved))
         assertTrue(events.all { it.toString().toByteArray().size < 3500 })
         assertTrue(events.all { it["content"].asJsonPrimitive.isString })
     }

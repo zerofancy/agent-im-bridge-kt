@@ -103,13 +103,60 @@ class LauncherAuthenticationTest(unittest.TestCase):
             self.assertEqual(restricted["BRIDGE_DEEPSEEK_CODEX_ENABLED"], "0")
             self.assertNotIn("BRIDGE_DEEPSEEK_CODEX_HOME", restricted)
 
+    def test_credentials_path_defaults_to_system_dsh_store_and_accepts_explicit_override(self):
+        defaulted = launcher.controlled_environment(self.environment)
+        self.assertEqual(
+            defaulted["BRIDGE_DEEPSEEK_CREDENTIALS_PATH"],
+            str((Path.home() / ".dsh" / ".credentials.yaml").resolve()),
+        )
+        overridden = launcher.controlled_environment({
+            **self.environment,
+            "BRIDGE_DEEPSEEK_CREDENTIALS_PATH": "/custom/.credentials.yaml",
+        })
+        self.assertEqual(overridden["BRIDGE_DEEPSEEK_CREDENTIALS_PATH"], "/custom/.credentials.yaml")
+        with self.assertRaisesRegex(launcher.LaunchError, "EXPLICIT_PATH_REQUIRED"):
+            launcher.controlled_environment({
+                **self.environment,
+                "BRIDGE_DEEPSEEK_CREDENTIALS_PATH": "relative/.credentials.yaml",
+            })
+
+    def test_pi_ai_providers_keep_configured_and_existing_session_providers_registered(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            credentials = Path(directory) / ".credentials.yaml"
+            credentials.write_text("refs:\n  XIAOMI_API_KEY: placeholder\nrecords:\n  llm-pi-ai/openai-codex:\n    kind: grant\n")
+            xiaomi = launcher.controlled_environment({
+                **self.environment,
+                "BRIDGE_DEEPSEEK_PROVIDER": "xiaomi",
+                "BRIDGE_DEEPSEEK_MODEL": "mimo-v2.6-flash",
+                "BRIDGE_DEEPSEEK_CREDENTIALS_PATH": str(credentials),
+            })
+            self.assertEqual(
+                json.loads(xiaomi["BRIDGE_DEEPSEEK_PI_AI_PROVIDERS"]),
+                {"openai-codex": {}, "xiaomi": {}},
+            )
+            official = launcher.controlled_environment({
+                **self.environment,
+                "BRIDGE_DEEPSEEK_PROVIDER": "deepseek-official",
+                "BRIDGE_DEEPSEEK_MODEL": "deepseek-v4-flash",
+                "BRIDGE_DEEPSEEK_CREDENTIALS_PATH": str(credentials),
+            })
+            self.assertEqual(
+                json.loads(official["BRIDGE_DEEPSEEK_PI_AI_PROVIDERS"]),
+                {"openai-codex": {}, "xiaomi": {}},
+            )
+
     def test_native_codex_rejects_missing_ambiguous_or_overlapping_settings(self):
         enabled = {**self.environment, "BRIDGE_DEEPSEEK_CODEX_ENABLED": "1",
                    "BRIDGE_DEEPSEEK_CODEX_HOME": "/isolated/dev/backend/codex"}
+        shared_codex = launcher.controlled_environment({
+            **enabled,
+            "BRIDGE_DEEPSEEK_CODEX_HOME": str(Path.home() / ".codex"),
+        })
+        self.assertEqual(shared_codex["BRIDGE_DEEPSEEK_CODEX_HOME"], str((Path.home() / ".codex").resolve()))
         for invalid in (
             {"BRIDGE_DEEPSEEK_CODEX_ENABLED": "true"},
             {"BRIDGE_DEEPSEEK_CODEX_HOME": "relative"},
-            {"BRIDGE_DEEPSEEK_CODEX_HOME": str(Path.home() / ".codex")},
             {"BRIDGE_DEEPSEEK_CODEX_HOME": self.environment["DSH_HOME"]},
             {"BRIDGE_DEEPSEEK_CODEX_MODEL": "bad\nmodel"},
         ):
