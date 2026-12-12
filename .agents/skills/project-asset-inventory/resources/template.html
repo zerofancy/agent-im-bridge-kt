@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{TITLE}}</title>
+  <style>
+{{STYLES}}
+  </style>
+</head>
+<body>
+  <div class="page">
+    <header class="hero">
+      <div class="hero-main">
+        <div class="eyebrow">PROJECT ASSET INVENTORY · 项目资产盘点</div>
+        <h1 id="project-name">—</h1>
+        <p class="hero-path" id="project-root">—</p>
+        <div class="meta-pills" id="meta-pills"></div>
+      </div>
+      <div class="hero-actions no-print">
+        <button type="button" class="btn btn-primary" id="btn-copy-md">复制 Markdown 摘要</button>
+        <button type="button" class="btn" id="btn-export-json">导出 JSON</button>
+        <button type="button" class="btn" id="btn-print">打印 / PDF</button>
+      </div>
+    </header>
+
+    <section class="kpi-grid" id="kpi-grid" aria-label="核心指标"></section>
+
+    <section class="panel composition-panel" aria-label="资产构成">
+      <div class="panel-head">
+        <div>
+          <h2>资产分类构成</h2>
+          <p class="muted" id="composition-subtitle">按互斥主分类汇总所有纳入统计的项目文件</p>
+        </div>
+        <div class="segmented no-print" role="group" aria-label="切换构成维度">
+          <button type="button" class="seg-btn active" data-comp-mode="files">按文件数</button>
+          <button type="button" class="seg-btn" data-comp-mode="lines">按文本行数</button>
+          <button type="button" class="seg-btn" data-comp-mode="bytes">按存储体积</button>
+        </div>
+      </div>
+      <div class="stacked-bar" id="stacked-bar"></div>
+      <div class="legend" id="composition-legend"></div>
+    </section>
+
+    <nav class="tabs no-print" role="tablist" aria-label="盘点视图">
+      <button type="button" class="tab active" role="tab" data-tab="overview">总览与图表</button>
+      <button type="button" class="tab" role="tab" data-tab="languages">语言分布 <span class="tab-count" id="count-languages">0</span></button>
+      <button type="button" class="tab" role="tab" data-tab="modules">模块目录 <span class="tab-count" id="count-modules">0</span></button>
+      <button type="button" class="tab" role="tab" data-tab="docs">文档清册 <span class="tab-count" id="count-docs">0</span></button>
+      <button type="button" class="tab" role="tab" data-tab="files">文件热点与明细 <span class="tab-count" id="count-files">0</span></button>
+    </nav>
+
+    <main>
+      <section class="tab-panel active" id="panel-overview">
+        <div class="charts-grid">
+          <article class="panel">
+            <div class="panel-head">
+              <h2>Top 语言（按总行数）</h2>
+              <span class="muted">展示前 10 项</span>
+            </div>
+            <div class="bar-chart" id="chart-languages"></div>
+          </article>
+          <article class="panel">
+            <div class="panel-head">
+              <h2>Top 模块目录（按代码行数）</h2>
+              <span class="muted">按顶层目录聚合</span>
+            </div>
+            <div class="bar-chart" id="chart-modules"></div>
+          </article>
+        </div>
+
+        <article class="panel">
+          <div class="panel-head">
+            <h2>资产分类明细</h2>
+            <span class="muted">点击上方标签页查看更细颗粒度清单</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>分类</th>
+                  <th class="num">文件数</th>
+                  <th class="num">文件占比</th>
+                  <th class="num">物理行数</th>
+                  <th class="num">非空行数</th>
+                  <th class="num">占用体积</th>
+                </tr>
+              </thead>
+              <tbody id="tbody-categories"></tbody>
+            </table>
+          </div>
+        </article>
+      </section>
+
+      <section class="tab-panel" id="panel-languages">
+        <article class="panel">
+          <div class="panel-head">
+            <h2>语言与文件类型统计</h2>
+            <div class="toolbar no-print">
+              <input type="search" id="search-languages" class="search-input" placeholder="搜索语言名称…">
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table id="table-languages">
+              <thead>
+                <tr>
+                  <th class="sortable" data-sort="language">语言 / 类型</th>
+                  <th class="num sortable" data-sort="files">文件数</th>
+                  <th class="num sortable" data-sort="lines">物理行数</th>
+                  <th class="num sortable" data-sort="non_blank_lines">非空行</th>
+                  <th class="num sortable" data-sort="blank_lines">空行</th>
+                  <th class="num sortable" data-sort="bytes">体积</th>
+                  <th>行数占比</th>
+                </tr>
+              </thead>
+              <tbody id="tbody-languages"></tbody>
+            </table>
+          </div>
+        </article>
+      </section>
+
+      <section class="tab-panel" id="panel-modules">
+        <article class="panel">
+          <div class="panel-head">
+            <h2>顶层模块 / 目录资产分布</h2>
+            <div class="toolbar no-print">
+              <input type="search" id="search-modules" class="search-input" placeholder="筛选目录名…">
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table id="table-modules">
+              <thead>
+                <tr>
+                  <th class="sortable" data-sort="module">模块 / 目录</th>
+                  <th class="num sortable" data-sort="files">总文件</th>
+                  <th class="num sortable" data-sort="source_files">源码</th>
+                  <th class="num sortable" data-sort="test_files">测试</th>
+                  <th class="num sortable" data-sort="doc_files">文档</th>
+                  <th class="num sortable" data-sort="code_lines">代码行数</th>
+                  <th class="num sortable" data-sort="total_lines">全部文本行</th>
+                  <th class="num sortable" data-sort="bytes">体积</th>
+                </tr>
+              </thead>
+              <tbody id="tbody-modules"></tbody>
+            </table>
+          </div>
+        </article>
+      </section>
+
+      <section class="tab-panel" id="panel-docs">
+        <article class="panel">
+          <div class="panel-head">
+            <h2>项目文档清册</h2>
+            <div class="toolbar no-print">
+              <div class="pill-group" id="doc-format-pills"></div>
+              <input type="search" id="search-docs" class="search-input" placeholder="搜索文档标题或路径…">
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table id="table-docs">
+              <thead>
+                <tr>
+                  <th class="sortable" data-sort="title">文档标题</th>
+                  <th class="sortable" data-sort="path">路径</th>
+                  <th class="sortable" data-sort="format">格式</th>
+                  <th class="sortable" data-sort="module">目录</th>
+                  <th class="num sortable" data-sort="lines">行数</th>
+                  <th class="num sortable" data-sort="bytes">体积</th>
+                </tr>
+              </thead>
+              <tbody id="tbody-docs"></tbody>
+            </table>
+          </div>
+        </article>
+      </section>
+
+      <section class="tab-panel" id="panel-files">
+        <article class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>文件行数热点与明细</h2>
+              <p class="muted" id="files-note"></p>
+            </div>
+            <div class="toolbar no-print">
+              <label class="checkbox-label" id="over-limit-wrap">
+                <input type="checkbox" id="filter-over-limit">
+                <span id="over-limit-label">仅看超阈值文件</span>
+              </label>
+              <input type="search" id="search-files" class="search-input" placeholder="搜索路径或语言…">
+            </div>
+          </div>
+          <div class="pill-group category-pills no-print" id="file-category-pills"></div>
+          <div class="table-wrap">
+            <table id="table-files">
+              <thead>
+                <tr>
+                  <th class="sortable" data-sort="path">文件路径</th>
+                  <th class="sortable" data-sort="category">分类</th>
+                  <th class="sortable" data-sort="language">语言 / 类型</th>
+                  <th class="num sortable" data-sort="lines">物理行数</th>
+                  <th class="num sortable" data-sort="non_blank_lines">非空行</th>
+                  <th class="num sortable" data-sort="bytes">体积</th>
+                </tr>
+              </thead>
+              <tbody id="tbody-files"></tbody>
+            </table>
+          </div>
+        </article>
+      </section>
+    </main>
+
+    <footer class="footer" id="report-footer"></footer>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script id="inventory-data" type="application/json">{{DATA_JSON}}</script>
+  <script>
+{{SCRIPT}}
+  </script>
+</body>
+</html>
