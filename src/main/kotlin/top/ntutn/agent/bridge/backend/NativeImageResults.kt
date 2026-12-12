@@ -174,6 +174,68 @@ internal class NativeImages(
         }
     }
 
+    fun agyFile(
+        sourceId: String,
+        request: String,
+        rawPath: String?,
+        mime: String?,
+        roots: List<Path>,
+    ) {
+        val path = localPath(rawPath, roots.firstOrNull())
+        if (path == null) {
+            issues += ImageIssue.UNREADABLE
+            return
+        }
+        collect(
+            AgentImage(
+                sourceId,
+                "agy",
+                request,
+                path = path,
+                mime = mime,
+                allowedRoots = roots,
+                allowOutsideRoots = sandboxMode == SandboxMode.FULL_ACCESS,
+            )
+        )
+    }
+
+    fun agyEmbedded(
+        sourceId: String,
+        request: String,
+        data: String?,
+        mime: String?,
+        uri: String? = null,
+        roots: List<Path> = emptyList(),
+    ) {
+        val encoded = data?.takeIf { it.isNotBlank() }
+        val path =
+            if (uri.isNullOrBlank()) {
+                null
+            } else {
+                localPath(uri, roots.firstOrNull())
+            }
+        if (path == null && encoded == null) {
+            issues += ImageIssue.UNREADABLE
+            return
+        }
+        collect(
+            AgentImage(
+                sourceId,
+                "agy",
+                request,
+                path = path,
+                base64 = encoded,
+                mime = mime,
+                allowedRoots = roots,
+                allowOutsideRoots = sandboxMode == SandboxMode.FULL_ACCESS,
+            )
+        )
+    }
+
+    fun recordUnknownOutput() {
+        issues += ImageIssue.UNKNOWN_OUTPUT
+    }
+
     private fun collect(image: AgentImage) {
         if (
             image.base64 != null &&

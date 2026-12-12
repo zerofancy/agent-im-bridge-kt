@@ -36,9 +36,9 @@ def error(frame, code, message, data=None):
     send({'id': frame['id'], 'error': {'code': code, 'message': message, 'data': data}})
 
 
-def update(sid, kind, **values):
+def update(sid, session_update, **values):
     send({'method': 'session/update', 'params': {
-        'sessionId': sid, 'update': {'sessionUpdate': kind, **values}}})
+        'sessionId': sid, 'update': {'sessionUpdate': session_update, **values}}})
 
 
 def options(sid):
@@ -71,9 +71,110 @@ def complete(frame, sid, prompt):
         public(sid, 'process text')
         update(sid, 'tool_call', toolCallId='tool-' + sid, title='Read', status='in_progress', rawInput={'path': 'file'})
         update(sid, 'tool_call_update', toolCallId='tool-' + sid, title='Read', status='completed', rawOutput='SECRET TOOL OUTPUT')
+        command = prompt.splitlines()[-1].strip() if prompt else ''
         if prompt == 'burst':
             for _ in range(600):
                 public(sid, 'a')
+        elif command == 'read-image':
+            image_path = str(Path(sessions[sid]['cwd']) / 'sample.png')
+            update(
+                sid,
+                'tool_call',
+                toolCallId='read-img-' + sid,
+                name='read_file',
+                args={'Path': image_path},
+                status='in_progress',
+                kind='read',
+                title='File sample.png',
+                locations=[{'path': image_path}],
+                rawInput={'Path': image_path},
+            )
+            update(
+                sid,
+                'tool_call_update',
+                toolCallId='read-img-' + sid,
+                name='read_file',
+                args={'Path': image_path},
+                status='completed',
+                kind='read',
+                title='File sample.png',
+                locations=[{'path': image_path}],
+                rawInput={'Path': image_path},
+                rawOutput='Showing binary file of type image/png',
+                content=[{'type': 'content', 'content': {'type': 'text', 'text': 'Showing binary file of type image/png'}}],
+            )
+            public(sid, 'generated image ready')
+        elif command in ('subagent-image', 'subagent-and-read-image'):
+            sub_id = str(uuid.uuid4())
+            brain = home / 'gemini' / 'agent-im-bridge' / 'brain'
+            parent_dir = brain / sid
+            subagents_dir = parent_dir / '.system_generated' / 'subagents'
+            sub_logs = brain / sub_id / '.system_generated' / 'logs'
+            subagents_dir.mkdir(parents=True, exist_ok=True)
+            sub_logs.mkdir(parents=True, exist_ok=True)
+            generated_path = parent_dir / 'snow.png'
+            generated_path.write_bytes((Path(sessions[sid]['cwd']) / 'sample.png').read_bytes())
+            (subagents_dir / f'{sub_id}.json').write_text(json.dumps({
+                'conversationId': sub_id,
+                'subagentDescriptor': {'typeName': 'image-generator', 'role': 'Snow Image Generator'},
+                'spawnStepIndex': 4,
+            }))
+            (sub_logs / 'transcript.jsonl').write_text(
+                json.dumps({
+                    'step_index': 1,
+                    'type': 'PLANNER_RESPONSE',
+                    'status': 'DONE',
+                    'tool_calls': [{'name': 'generate_image', 'args': {'ImageName': 'snow'}}],
+                }) + '\n' +
+                json.dumps({
+                    'step_index': 2,
+                    'type': 'GENERIC',
+                    'status': 'DONE',
+                    'content': f'Generated image is saved at {generated_path}.',
+                    'media': [{'mime_type': 'image/png', 'uri': generated_path.as_uri()}],
+                }) + '\n'
+            )
+            update(
+                sid,
+                'tool_call',
+                toolCallId='sub-' + sid,
+                name='invoke_subagent',
+                args={'TypeName': 'image-generator', 'Role': 'Snow Image Generator', 'Prompt': 'snow'},
+                status='in_progress',
+                kind='other',
+                title='Run invoke_subagent',
+                rawInput={'TypeName': 'image-generator', 'Role': 'Snow Image Generator', 'Prompt': 'snow'},
+            )
+            update(
+                sid,
+                'tool_call_update',
+                toolCallId='sub-' + sid,
+                name='invoke_subagent',
+                status='completed',
+                title='Run invoke_subagent',
+            )
+            if command == 'subagent-and-read-image':
+                update(
+                    sid,
+                    'tool_call',
+                    toolCallId='read-gen-' + sid,
+                    name='read_file',
+                    args={'Path': str(generated_path)},
+                    status='in_progress',
+                    kind='read',
+                    title='File snow.png',
+                    locations=[{'path': str(generated_path)}],
+                    rawInput={'Path': str(generated_path)},
+                )
+                update(
+                    sid,
+                    'tool_call_update',
+                    toolCallId='read-gen-' + sid,
+                    name='read_file',
+                    status='completed',
+                    rawOutput='Showing binary file of type image/png',
+                )
+            public(sid, 'snow image generated')
         elif prompt != 'empty':
             public(sid, 'final ')
             public(sid, prompt)

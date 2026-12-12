@@ -3,15 +3,28 @@ package top.ntutn.agent.bridge.backend
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
+import java.nio.file.Path
 import top.ntutn.agent.bridge.*
 
 /** AGY text chunks have no message ID. Aggregate contiguous public text after the last tool. */
-internal class AgyEvents(private val session: String, private val handle: AgentRunHandle) {
+internal class AgyEvents(
+    private val session: String,
+    private val handle: AgentRunHandle,
+    private val roots: List<Path> = emptyList(),
+    private val sandboxMode: SandboxMode = SandboxMode.FULL_ACCESS,
+) {
     private val tracker = RunEventTracker(handle.onRunEvent)
+    private val images = NativeImages(sandboxMode = sandboxMode)
     private val text = StringBuilder()
     private val thought = StringBuilder()
 
-    private data class Tool(val title: String, val input: String?) {
+    private data class Tool(
+        val title: String,
+        val input: String?,
+        val name: String?,
+        val path: String?,
+        val subagentType: String?,
+    ) {
         val label: String
             get() = title + (input?.let { "\n" + commandBlock(it) } ?: "")
     }
@@ -21,10 +34,14 @@ internal class AgyEvents(private val session: String, private val handle: AgentR
     private val pendingTools = mutableSetOf<String>()
     private var separateThought = false
     private var segment = 0
+    private var chunkImageIndex = 0
     private var afterTool = false
     private var invalid = false
     private var totalText = 0
     var accepted = false
+        private set
+
+    var hasImageGeneratorActivity = false
         private set
 
     var configOptions: JsonElement? = null
@@ -34,20 +51,42 @@ internal class AgyEvents(private val session: String, private val handle: AgentR
         when (update.string("sessionUpdate")) {
             "agent_message_chunk" -> {
                 val content = update.objectValue("content") ?: return false
-                if (content.string("type") != "text") {
-                    return false
+                when (content.string("type")) {
+                    "text" -> {
+                        val delta = content.string("text") ?: return false
+                        begin()
+                        totalText += delta.length
+                        if (totalText > 2 * 1024 * 1024) {
+                            invalid = true
+                            return true
+                        }
+                        text.append(delta)
+                        afterTool = true
+                        tracker.text(
+                            "agy-text-$segment",
+                            text.toString(),
+                            false,
+                            session,
+                            handle.requestId,
+                        )
+                        emitStatus("正在生成回复…")
+                    }
+                    "image" -> {
+                        begin()
+                        images.agyEmbedded(
+                            "chunk-${chunkImageIndex++}",
+                            "$session/${handle.requestId}",
+                            content.string("data"),
+                            content.string("mimeType"),
+                            content.string("uri"),
+                            roots,
+                        )
+                        emitStatus("正在生成回复…")
+                    }
+                    else -> {
+                        return false
+                    }
                 }
-                val delta = content.string("text") ?: return false
-                begin()
-                totalText += delta.length
-                if (totalText > 2 * 1024 * 1024) {
-                    invalid = true
-                    return true
-                }
-                text.append(delta)
-                afterTool = true
-                tracker.text("agy-text-$segment", text.toString(), false, session, handle.requestId)
-                emitStatus("正在生成回复…")
             }
             "agent_thought_chunk" -> {
                 val content = update.objectValue("content") ?: return false
@@ -114,13 +153,25 @@ internal class AgyEvents(private val session: String, private val handle: AgentR
                         ?.let {
                             bounded(GsonBuilder().setPrettyPrinting().create().toJson(it), 1200)
                         } ?: previous?.input
-                val tool = Tool(title, input)
+                val name = update.string("name")?.takeIf { it.isNotBlank() } ?: previous?.name
+                val path = extractToolPath(update) ?: previous?.path
+                val subagentType = extractSubagentType(update) ?: previous?.subagentType
+                if (
+                    (name == "invoke_subagent" && subagentType == "image-generator") ||
+                        name == "send_message"
+                ) {
+                    hasImageGeneratorActivity = true
+                }
+                val tool = Tool(title, input, name, path, subagentType)
                 val label = tool.label
                 if (tools.size >= 128 && id !in tools) {
                     tools.remove(tools.keys.first())
                 }
                 tools[id] = tool
                 val status = update.string("status")
+                if (status == "completed") {
+                    collectToolImages(id, tool, update)
+                }
                 val done = status in setOf("completed", "failed")
                 if (done) {
                     pendingTools.remove(id)
@@ -205,6 +256,66 @@ internal class AgyEvents(private val session: String, private val handle: AgentR
         )
     }
 
+    fun addSubagentImage(sourceId: String, uri: String?, mime: String?) {
+        images.agyFile(sourceId, "$session/${handle.requestId}", uri, mime, roots)
+    }
+
+    private fun collectToolImages(id: String, tool: Tool, update: JsonObject) {
+        val request = "$session/${handle.requestId}"
+        val readMime = update.string(AgyUpdates.BRIDGE_IMAGE_MIME)
+        if (readMime != null && tool.name == "read_file") {
+            images.agyFile(id, request, tool.path, readMime, roots)
+        }
+        val embedded = update[AgyUpdates.BRIDGE_IMAGES]?.arrayOrNull() ?: return
+        if (embedded.size() == 0) {
+            return
+        }
+        if (tool.name !in setOf("read_file", "generate_image")) {
+            images.recordUnknownOutput()
+            return
+        }
+        for ((index, raw) in embedded.withIndex()) {
+            val item = raw.objectOrNull() ?: continue
+            images.agyEmbedded(
+                "$id/$index",
+                request,
+                item.string("data"),
+                item.string("mimeType"),
+                item.string("uri"),
+                roots,
+            )
+        }
+    }
+
+    private fun extractToolPath(update: JsonObject): String? {
+        for (field in listOf("rawInput", "args")) {
+            val input = update.objectValue(field) ?: continue
+            val value = input.string("Path") ?: input.string("path")
+            if (!value.isNullOrBlank()) {
+                return value
+            }
+        }
+        val locations = update["locations"]?.arrayOrNull() ?: return null
+        for (raw in locations) {
+            val path = raw.objectOrNull()?.string("path")
+            if (!path.isNullOrBlank()) {
+                return path
+            }
+        }
+        return null
+    }
+
+    private fun extractSubagentType(update: JsonObject): String? {
+        for (field in listOf("rawInput", "args")) {
+            val input = update.objectValue(field) ?: continue
+            val value = input.string("TypeName") ?: input.string("typeName")
+            if (!value.isNullOrBlank()) {
+                return value
+            }
+        }
+        return null
+    }
+
     fun result(stopReason: String?): AgentResult {
         if (text.isNotEmpty()) {
             tracker.text("agy-text-$segment", text.toString(), true, session, handle.requestId)
@@ -222,11 +333,14 @@ internal class AgyEvents(private val session: String, private val handle: AgentR
             stopReason != "end_turn" -> {
                 AgentResult.Failure(AgentResult.Kind.EXECUTION, sessionId = session)
             }
-            !afterTool || text.isBlank() -> {
-                AgentResult.Failure(AgentResult.Kind.EMPTY, sessionId = session)
-            }
             else -> {
-                AgentResult.Success(text.toString(), session)
+                val answer =
+                    if (afterTool) {
+                        text.toString()
+                    } else {
+                        ""
+                    }
+                images.result(answer, session)
             }
         }
     }

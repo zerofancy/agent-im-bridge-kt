@@ -1,5 +1,6 @@
 package top.ntutn.agent.bridge.backend
 
+import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import java.util.ArrayDeque
 import kotlinx.coroutines.channels.Channel
@@ -28,8 +29,18 @@ internal class AgyUpdates(private val limit: Int = 8 * 1024 * 1024) {
             val value =
                 update.deepCopy().apply {
                     if (string("sessionUpdate") in setOf("tool_call", "tool_call_update")) {
+                        val imageMime = extractBinaryImageMime(this)
+                        val embeddedImages = extractEmbeddedImages(this)
                         remove("rawOutput")
                         remove("content")
+                        remove(BRIDGE_IMAGE_MIME)
+                        remove(BRIDGE_IMAGES)
+                        if (imageMime != null) {
+                            addProperty(BRIDGE_IMAGE_MIME, imageMime)
+                        }
+                        if (embeddedImages.size() > 0) {
+                            add(BRIDGE_IMAGES, embeddedImages)
+                        }
                     }
                 }
             val kind = value.string("sessionUpdate")
@@ -89,4 +100,75 @@ internal class AgyUpdates(private val limit: Int = 8 * 1024 * 1024) {
             bytes = 0
             ready.close()
         }
+
+    companion object {
+        const val BRIDGE_IMAGE_MIME = "_bridgeImageMime"
+        const val BRIDGE_IMAGES = "_bridgeImages"
+        private val binaryImageNotice =
+            Regex("^Showing binary file of type (image/[A-Za-z0-9.+-]+)$")
+
+        private fun matchBinaryImageMime(raw: String?): String? {
+            if (raw == null || raw.length > 128) {
+                return null
+            }
+            return binaryImageNotice.matchEntire(raw.trim())?.groupValues?.get(1)
+        }
+
+        private fun extractBinaryImageMime(update: JsonObject): String? {
+            matchBinaryImageMime(update.string("rawOutput"))?.let {
+                return it
+            }
+            val content = update["content"]?.arrayOrNull() ?: return null
+            for (raw in content) {
+                val item = raw.objectOrNull() ?: continue
+                val text =
+                    when (item.string("type")) {
+                        "content" -> {
+                            val nested = item.objectValue("content")
+                            if (nested?.string("type") == "text") {
+                                nested.string("text")
+                            } else {
+                                null
+                            }
+                        }
+                        "text" -> {
+                            item.string("text")
+                        }
+                        else -> {
+                            null
+                        }
+                    }
+                matchBinaryImageMime(text)?.let {
+                    return it
+                }
+            }
+            return null
+        }
+
+        private fun extractEmbeddedImages(update: JsonObject): JsonArray {
+            val result = JsonArray()
+            val content = update["content"]?.arrayOrNull() ?: return result
+            for (raw in content) {
+                if (result.size() >= OutgoingImages.MAX_IMAGES) {
+                    break
+                }
+                val item = raw.objectOrNull() ?: continue
+                val target =
+                    if (item.string("type") == "content") {
+                        item.objectValue("content")
+                    } else {
+                        item
+                    }
+                if (target?.string("type") != "image") {
+                    continue
+                }
+                val compact = JsonObject()
+                target.string("mimeType")?.let { compact.addProperty("mimeType", it) }
+                target.string("data")?.let { compact.addProperty("data", it) }
+                target.string("uri")?.let { compact.addProperty("uri", it) }
+                result.add(compact)
+            }
+            return result
+        }
+    }
 }

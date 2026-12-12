@@ -172,7 +172,7 @@ class AgyAcpRunner(
             if (handle.stopRequested) {
                 return failure(AgentResult.Kind.STOPPED)
             }
-            return prompt(server, handle, id, prompt)
+            return prompt(server, handle, id, directory, prompt)
         } catch (error: AgyRpcFailure) {
             if (error.reason == AgyRpcFailure.Reason.UNKNOWN) {
                 FatalErrorHandler.unexpected(error)
@@ -227,10 +227,13 @@ class AgyAcpRunner(
         server: AgyAcpClient,
         handle: AgentRunHandle,
         id: String,
+        workspace: Path,
         text: String,
     ): AgentResult = coroutineScope {
         val updates = server.subscribe(id, { !handle.stopRequested }, { handle.requestStop() })
-        val events = AgyEvents(id, handle)
+        val events = AgyEvents(id, handle, listOf(workspace, backend.runtimeRoot), mode)
+        val subagentBaseline =
+            withContext(Dispatchers.IO) { AgySubagentImages.snapshot(backend.runtimeRoot, id) }
         var submitted = false
         suspend fun accepted() {
             if (!submitted) {
@@ -327,6 +330,15 @@ class AgyAcpRunner(
                 } catch (_: AgyStorageFailure) {
                     org.slf4j.LoggerFactory.getLogger("top.ntutn.agent.bridge")
                         .warn("AGY model metadata commit failed; retry required before resume")
+                }
+            }
+            if (stopReason == "end_turn" && events.hasImageGeneratorActivity) {
+                val generated =
+                    withContext(Dispatchers.IO) {
+                        AgySubagentImages.collectNew(backend.runtimeRoot, id, subagentBaseline)
+                    }
+                for (image in generated) {
+                    events.addSubagentImage(image.sourceId, image.uri, image.mime)
                 }
             }
             events.result(stopReason)
