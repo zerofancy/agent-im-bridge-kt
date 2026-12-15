@@ -47,7 +47,7 @@ Release 构建开启 R8 和资源优化，并通过 gradle-keyring 自动签名�
 
 ## 部署与运行（macOS）
 
-需要 JDK 21+、Python 3.9+，以及当前 macOS 用户已登录的图形会话。正式服务由用户级 launchd 守护，调试与正式使用不同机器人、配置、会话、运行锁、模型目录、附件和默认工作目录。完整说明见 [部署与运行诊断](macos-deployment.html)。
+需要 JDK 25+、Python 3.9+，以及当前 macOS 用户已登录的图形会话。正式服务由用户级 launchd 守护，调试与正式使用不同机器人、配置、会话、运行锁、模型目录、附件和默认工作目录。完整说明见 [部署与运行诊断](macos-deployment.html)。
 
 ```bash
 ./gradlew test installDist
@@ -60,7 +60,7 @@ Release 构建开启 R8 和资源优化，并通过 gradle-keyring 自动签名�
 
 ## 部署与运行（Linux）
 
-需要 JDK 21+、Python 3.9+，以及 systemd 用户级服务支持。正式服务由用户级 systemd 守护，调试与正式使用不同机器人、配置、会话、运行锁、模型目录、附件和默认工作目录。
+需要 JDK 25+、Python 3.9+，以及 systemd 用户级服务支持。正式服务由用户级 systemd 守护，调试与正式使用不同机器人、配置、会话、运行锁、模型目录、附件和默认工作目录。
 
 ### 前置条件
 

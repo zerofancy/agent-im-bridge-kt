@@ -51,7 +51,8 @@ def node_path():
     executable = shutil.which("node")
     if not executable:
         raise ValueError("DeepSeek Harness 需要 Node >=24.9.0，请先安装后重新初始化")
-    return str(Path(executable).resolve())
+    from deploy_maintenance import stable_executable
+    return stable_executable(executable)
 
 
 def validate_configuration(manager, settings, config):

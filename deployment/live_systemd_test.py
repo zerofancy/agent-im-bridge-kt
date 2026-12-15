@@ -78,7 +78,7 @@ def main():
         dist=root/'distribution';shutil.copytree(repo/'build/install/agent-im-bridge-kt',dist)
         sources=root/'source';sources.mkdir();(sources/'MainKt.java').write_text(JAVA)
         classes=root/'classes';classes.mkdir()
-        java_home=Path(os.environ.get('JAVA_HOME', '/usr/lib/jvm/java-21-openjdk-amd64'))
+        java_home=Path(os.environ.get('JAVA_HOME', '/usr/lib/jvm/java-25-openjdk-amd64'))
         if not java_home.exists():
             # Try to find java home
             result=subprocess.run(['java', '-XshowSettings:properties', '-version'], capture_output=True, text=True)
@@ -148,6 +148,8 @@ def main():
         job=m.submit(bad);wait(lambda:b.read(m.job_path(job))['state']=='rolled-back',110)
         assert m.rpc()['release']==new
         print('PASS failed candidate rollback',flush=True)
+        wait(lambda: not m.service.list_deploys(m.label), 15)
+        print('PASS terminal deploy units cleaned up',flush=True)
         running=m.rpc();child=int((m.directory/'child.pid').read_text());m.stop()
         wait(lambda:not b.alive(child));time.sleep(2)
         assert not b.alive(running['pid'])

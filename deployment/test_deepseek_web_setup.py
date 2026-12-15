@@ -24,7 +24,7 @@ class DeepSeekWebSetupTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory(prefix="deepseek-web-setup-")
         self.addCleanup(temporary.cleanup)
-        self.root = Path(temporary.name)
+        self.root = Path(temporary.name).resolve()
         self.directory = self.root / "environments/dev"
         self.snapshot = self.root / "releases/pinned"
         self.binary = self.snapshot / "libexec/deepseek/dsh"

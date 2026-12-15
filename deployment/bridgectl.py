@@ -29,6 +29,10 @@ import uuid
 if __name__ == '__main__':
     sys.dont_write_bytecode = True  # Published libexec directories are immutable.
 from state_files import atomic, read
+from deploy_maintenance import (
+    cleanup_terminal_deploys, list_launchd_deploys, list_systemd_deploys,
+    remove_launchd_deploy, remove_systemd_deploy, stable_executable, validate_python,
+)
 from launcher import run_launcher
 from process_tree import kill_tree
 
@@ -133,6 +137,12 @@ class ServiceManager:
     def disable(self, label):
         raise NotImplementedError
 
+    def list_deploys(self, service_label):
+        return []
+
+    def remove_deploy(self, label, stop=True):
+        pass
+
 
 class LaunchdManager(ServiceManager):
     """macOS launchd 服务管理"""
@@ -178,6 +188,12 @@ class LaunchdManager(ServiceManager):
         atomic(path, plist_data)
         run(['launchctl', 'bootstrap', self.domain, path])
 
+    def list_deploys(self, service_label):
+        return list_launchd_deploys(service_label, run)
+
+    def remove_deploy(self, label, stop=True):
+        remove_launchd_deploy(self.domain, label, run)
+
 
 def systemd_quote(value, command=False):
     # systemd command lines are not shell scripts; quote each argument independently.
@@ -217,6 +233,12 @@ class SystemdManager(ServiceManager):
 
     def load_deploy(self, label, argv, log):
         self.load(label, argv, log, keep=False, restart="on-failure")
+
+    def list_deploys(self, service_label):
+        return list_systemd_deploys(self.unit_dir, service_label)
+
+    def remove_deploy(self, label, stop=True):
+        remove_systemd_deploy(self.unit_dir, label, run, stop=stop)
 
     def _generate_unit(self, label, argv, log, keep, restart=None):
         log.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -529,8 +551,9 @@ class Manager:
         java = Path(settings['java'])
         r = run([java, '-version'])
         version = re.search(r'version "(\d+)', r.stderr + r.stdout)
-        if not version or int(version.group(1)) < 21:
-            raise ValueError('需要 JDK 21 或更新版本；请将当前环境 runtime.json 的 java 设置为 JDK 21 的绝对路径')
+        if not version or int(version.group(1)) < 25:
+            raise ValueError('需要 JDK 25 或更新版本；请将当前环境 runtime.json 的 java 设置为 JDK 25 的绝对路径')
+        validate_python(settings)
         # Create only after isolation and runtime checks, never inside a rejected peer path.
         workspace.mkdir(parents=True, exist_ok=True, mode=0o700)
         return settings
@@ -571,7 +594,7 @@ class Manager:
         if sys.platform != 'win32' or not isinstance(self.service, WindowsServiceManager):
             raise RuntimeError('enable-unattended 仅适用于 Windows')
         settings = self.validate()
-        argv = [settings['python'], str(Path(__file__).resolve()), '_deploy-active',
+        argv = [stable_executable(settings['python']), str(Path(__file__).resolve()), '_deploy-active',
                 '--root', str(self.root), '--env', self.env]
         self.service.enable_unattended(
             self.label, self.deployment_label(''), argv,
@@ -594,7 +617,7 @@ class Manager:
 
     def args(self, release, command, *extra):
         settings = self.validate()
-        return [settings['python'], str(self.release(release) / 'libexec/bridgectl.py'), command,
+        return [stable_executable(settings['python']), str(self.release(release) / 'libexec/bridgectl.py'), command,
                 '--root', str(self.root), '--env', self.env] + list(extra)
 
     def launch_plist(self, label, argv, log, keep=True):
@@ -615,6 +638,7 @@ class Manager:
         if held: (self.deploydir / 'activated').unlink(missing_ok=True)
         args = self.args(release, '_launch', '--release', release)
         if held: args.append('--held')
+        with contextlib.suppress(Exception): self.cleanup_deploys()
         self.service.load(self.label, args, self.directory / 'logs/bridge.log')
 
     def stop(self, reason='stop'):
@@ -650,6 +674,7 @@ class Manager:
         self.verify(target); self.validate()
         with locked(self.deploydir / 'deploy.lock'):
             if self.active_job(): raise RuntimeError('已有部署事务，请查询或取消')
+            with contextlib.suppress(Exception): self.cleanup_deploys()
             job = {'id': str(uuid.uuid4()), 'env': self.env, 'old': self.current(), 'target': target,
                    'state': 'prepared', 'createdAt': time.time(), 'selfInitiated': self.self_initiated()}
             atomic(self.deploydir / 'jobs' / (job['id'] + '.json'), job)
@@ -658,11 +683,23 @@ class Manager:
             try:
                 self.service.load_deploy(label, args, self.directory / 'logs' / ('deploy-' + job['id'] + '.log'))
             except Exception:
+                with contextlib.suppress(Exception): self.service.remove_deploy(label)
                 job['state'] = 'failed'; job['error'] = '无法启动独立部署执行器'; atomic(self.deploydir / 'jobs' / (job['id'] + '.json'), job); raise
             return job['id']
 
     def perform(self, job_id):
         path = self.job_path(job_id)
+        self._current_job_id = job_id
+        try:
+            self._perform_locked(job_id, path)
+        finally:
+            self._current_job_id = None
+            final_job = read(path)
+            if final_job and final_job.get('state') in TERMINAL:
+                with contextlib.suppress(Exception): self.cleanup_deploys(exclude_job_id=job_id)
+                with contextlib.suppress(Exception): self.service.remove_deploy(self.deployment_label(job_id), stop=False)
+
+    def _perform_locked(self, job_id, path):
         with locked(self.deploydir / 'deploy.lock', blocking=True):
             job = read(path)
             if not job or job['state'] in TERMINAL: return
@@ -812,6 +849,9 @@ class Manager:
     # Snapshots older than this are reclaimed after a successful deployment.
     AUTO_PRUNE_DAYS = 3
 
+    def cleanup_deploys(self, all_envs=False, exclude_job_id=None):
+        return cleanup_terminal_deploys(self, TERMINAL, all_envs=all_envs, exclude_job_id=exclude_job_id)
+
     def prune(self, older_than_days=None):
         protected = set()
         for env in ('prod', 'dev'):
@@ -835,6 +875,7 @@ class Manager:
             for d in [p] + list(p.rglob('*')):
                 if d.is_dir(): d.chmod(0o700)
             shutil.rmtree(p); removed.append(p.name)
+        self.cleanup_deploys(all_envs=True, exclude_job_id=getattr(self, '_current_job_id', None))
         return removed
 
     def auto_prune(self):
@@ -850,9 +891,9 @@ class Manager:
         config = read(Path(config_path))
         if not config: raise ValueError('缺少机器人配置')
         workspace = Path(workspace).resolve()
-        java = str(Path(java).resolve())
+        java = stable_executable(java)
         self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
-        settings = {'workspace': str(workspace), 'java': java, 'python': str(Path(sys.executable).resolve()),
+        settings = {'workspace': str(workspace), 'java': java, 'python': stable_executable(sys.executable),
                     'codexBinary': shutil.which('codex') or 'codex', 'traexBinary': shutil.which('traex') or 'traex',
                     'opencodeBinary': shutil.which('opencode') or 'opencode',
                     'path': os.environ.get('PATH', '/usr/bin:/bin')}

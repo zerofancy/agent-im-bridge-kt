@@ -26,7 +26,7 @@ class DeepSeekSetupTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory(prefix="bridge-deepseek-setup-")
         self.addCleanup(temporary.cleanup)
-        self.root = Path(temporary.name)
+        self.root = Path(temporary.name).resolve()
         with patch.object(bridge, "get_service_manager", return_value=Mock()):
             self.manager = bridge.Manager(self.root, "dev")
         self.release = self.root / "releases/r-pinned"
@@ -63,14 +63,14 @@ class DeepSeekSetupTests(unittest.TestCase):
         (self.manager.directory / "config.json").unlink()
         with (
             patch.object(setup, "node_path", return_value=str(self.node)),
-            patch.object(bridge, "run", return_value=SimpleNamespace(stdout="", stderr='java version "21"')),
-            patch.dict(os.environ, {"DSH_HOME": str(self.root / "desktop"), "DEEPSEEK_API_KEY": "private"}),
+            patch.object(bridge, "run", return_value=SimpleNamespace(stdout="", stderr='java version "25"')),
+            patch.dict(os.environ, {"DSH_HOME": str(self.root / "desktop"), "DEEPSEEK_API_KEY": "secret-deepseek-api-key"}),
         ):
             self.manager.init(self.root / "workspace", config, "/usr/bin/java")
         runtime = read(self.manager.directory / "runtime.json")
         self.assertEqual(str(self.node), runtime["deepseekNode"])
         self.assertNotIn("deepseekBinary", runtime)
-        self.assertNotIn("private", json.dumps(runtime))
+        self.assertNotIn("secret-deepseek-api-key", json.dumps(runtime))
         self.assertTrue((self.manager.directory / "backend/deepseek").is_dir())
         self.assertTrue((self.manager.directory / "backend/deepseek-launch").is_dir())
 

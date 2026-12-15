@@ -79,7 +79,10 @@ class DeepSeekHarnessRunnerTest {
                             Files.readString(temp.resolve("launch.json"))
                         )
                         .asJsonObject
-                assertEquals(temp.resolve("runtime/launch").toString(), launch.string("cwd"))
+                assertEquals(
+                    temp.resolve("runtime/launch").toRealPath(),
+                    Path.of(assertNotNull(launch.string("cwd"))).toRealPath(),
+                )
                 assertEquals("read-only", launch.string("mode"))
                 assertFalse(launch["inheritedSecret"].asBoolean)
             }
@@ -166,7 +169,9 @@ class DeepSeekHarnessRunnerTest {
                     val created = first.createSession(temp, mode)
                     assertFalse(created.active!!)
                     assertTrue(calls().none { it.string("method") == "session/prompt" })
-                    first.inspectSession(created.id).also { assertEquals(temp, it.workspace) }
+                    first.inspectSession(created.id).also {
+                        assertEquals(temp.toRealPath(), it.workspace.toRealPath())
+                    }
                 }
             runner().use { second ->
                 assertEquals(descriptor.id, second.prepareResume(descriptor.id, temp, mode).id)

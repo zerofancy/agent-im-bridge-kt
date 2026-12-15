@@ -25,7 +25,7 @@ dependencies {
     testRuntimeOnly(libs.junit.platform.launcher)
 }
 
-kotlin { jvmToolchain(21) }
+kotlin { jvmToolchain(25) }
 
 application { mainClass.set("top.ntutn.agent.bridge.MainKt") }
 
@@ -58,6 +58,7 @@ distributions {
             from(
                 listOf(
                     "deployment/bridgectl.py",
+                    "deployment/deploy_maintenance.py",
                     "deployment/launcher.py",
                     "deployment/launcher_watchdog.py",
                     "deployment/process_tree.py",

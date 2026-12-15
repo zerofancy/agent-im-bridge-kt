@@ -82,7 +82,7 @@ def main():
         dist=root/'distribution';shutil.copytree(repo/'build/install/agent-im-bridge-kt',dist)
         sources=root/'source';sources.mkdir();(sources/'MainKt.java').write_text(JAVA)
         classes=root/'classes';classes.mkdir()
-        java_home=Path(subprocess.check_output(['/usr/libexec/java_home','-v','21'],text=True).strip())
+        java_home=Path(subprocess.check_output(['/usr/libexec/java_home','-v','25'],text=True).strip())
         cp=':'.join(str(p) for p in (dist/'lib').glob('*.jar'))
         subprocess.run([str(java_home/'bin/javac'),'-cp',cp,'-d',str(classes),str(sources/'MainKt.java')],check=True)
         subprocess.run([str(java_home/'bin/jar'),'cf',str(dist/'lib/000-probe.jar'),'-C',str(classes),'.'],check=True)
@@ -147,6 +147,9 @@ def main():
         job=m.submit(bad);wait(lambda:b.read(m.job_path(job))['state']=='rolled-back',170)
         assert m.rpc()['release']==new
         print('PASS failed candidate rollback',flush=True)
+        wait(lambda: not list((Path.home()/'Library/LaunchAgents').glob(m.label+'.deploy.*.plist')), 15)
+        assert not m.service.list_deploys(m.label)
+        print('PASS terminal deploy plists cleaned up',flush=True)
         running=m.rpc();child=int((m.directory/'child.pid').read_text());m.stop()
         wait(lambda:not b.alive(child));time.sleep(2)
         assert not b.alive(running['pid'])
