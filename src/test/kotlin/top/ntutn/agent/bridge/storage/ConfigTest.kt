@@ -100,6 +100,29 @@ class ConfigTest {
     }
 
     @Test
+    fun `traex fixed model defaults to empty and round-trips`() {
+        val store = ConfigStore(directory.resolve("config.json"))
+        store.save(BridgeConfig("cli_test", "secret", "ou_owner", "feishu"))
+        assertEquals("", assertNotNull(store.load()).traexModel, "缺少字段时默认为空")
+
+        store.save(
+            BridgeConfig(
+                "cli_test",
+                "secret",
+                "ou_owner",
+                "feishu",
+                backend = "traex",
+                traexModel = "deepseek-v4.1-flash-1214",
+            )
+        )
+        assertEquals(
+            "deepseek-v4.1-flash-1214",
+            assertNotNull(store.load()).traexModel,
+            "固定模型应持久化",
+        )
+    }
+
+    @Test
     fun `invalid config cannot replace existing credentials`() {
         val store = ConfigStore(directory.resolve("config.json"))
         store.save(BridgeConfig("cli_old", "secret", "ou_owner", "feishu"))

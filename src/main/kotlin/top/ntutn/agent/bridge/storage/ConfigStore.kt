@@ -29,6 +29,8 @@ class BridgeConfig(
     val agyThoughtLevel: String = "",
     /** Explicit local opt-in: AGY native authentication is shared with desktop/CLI. */
     val agyAllowSharedAuth: Boolean = false,
+    /** Traex 固定模型 ID；非空时每一轮都覆盖该模型，自动档位（traexModelTiering）不生效。空串使用后端默认模型。 */
+    val traexModel: String = "",
 ) {
     val platform: String
         get() =
@@ -62,6 +64,9 @@ class BridgeConfig(
             require(agyAllowSharedAuth) { "AGY 使用系统原生共享登录；请在本机显式设置 agyAllowSharedAuth=true。" }
         }
         require(agyModel.length <= 256 && agyModel.none(Char::isISOControl)) { "AGY model 格式无效。" }
+        require(
+            traexModel.length <= 256 && traexModel.none(Char::isISOControl)
+        ) { "Traex 固定模型格式无效。" }
         require(agyThoughtLevel in setOf("", "low", "medium", "high", "xhigh", "max")) {
             "AGY thought level 格式无效。"
         }
@@ -163,6 +168,10 @@ class ConfigStore(val path: Path) {
                         require(it.isJsonPrimitive && it.asJsonPrimitive.isBoolean)
                         it.asBoolean
                     } ?: false,
+                    json["traexModel"]?.let {
+                        require(it.isJsonPrimitive && it.asJsonPrimitive.isString)
+                        it.asString
+                    } ?: "",
                 )
                 .also { it.validate() }
         } catch (_: Exception) {

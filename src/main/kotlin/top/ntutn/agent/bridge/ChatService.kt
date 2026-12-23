@@ -35,6 +35,8 @@ class ChatService(
     private val outgoingImages: OutgoingImages? = null,
     internal val groupConversations: GroupConversations? = null,
     internal val modelRouting: ModelRoutingService? = null,
+    /** 固定模型 ID；档位路由未提供本轮模型时兜底使用，只对 app-server 后端生效。 */
+    private val fixedModel: String? = null,
     private val sender: ReplySender,
 ) : AutoCloseable {
     internal val log = LoggerFactory.getLogger("top.ntutn.agent.bridge")
@@ -54,6 +56,7 @@ class ChatService(
             documentRoutes,
             ::send,
             modelRouting,
+            fixedModel,
         )
     internal val replyDelivery =
         ReplyDelivery(outgoingImages, runner.displayName, ::send, localReplies)

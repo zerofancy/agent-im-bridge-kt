@@ -179,6 +179,7 @@ fun createTelegramChannel(
             cardReplies = TelegramRunReplies(cards),
             localReplies = localReplies,
             outgoingImages = outgoingImages,
+            fixedModel = config.traexModel.takeIf { it.isNotBlank() },
         ) { route, text ->
             client.sendReply(route, text) { raw ->
                 fileLinks?.rewrite(raw, workspace(route.chatId)) ?: raw

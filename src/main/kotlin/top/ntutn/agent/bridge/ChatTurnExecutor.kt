@@ -22,6 +22,7 @@ internal class ChatTurnExecutor(
     private val documentRoutes: DocumentRouteTracker?,
     private val send: suspend (ReplyRoute, String) -> Unit,
     private val routing: ModelRoutingService? = null,
+    private val fixedModel: String? = null,
 ) {
     private val log = LoggerFactory.getLogger("top.ntutn.agent.bridge")
     private val sentMessages = SentMessageLru()
@@ -162,7 +163,7 @@ internal class ChatTurnExecutor(
         val previous = withContext(Dispatchers.IO) { sessions.get(key) }
         val strict = sessions.entry(key)?.strictResume == true
         val uncertain = sessions.entry(key)?.initialization == SessionInitialization.SUBMITTING
-        val routedModel = routing?.beginTurn(route.chatId)
+        val routedModel = routing?.beginTurn(route.chatId) ?: fixedModel?.takeIf { it.isNotBlank() }
         handle.modelOverride = routedModel
         try {
             var result = run(previous)

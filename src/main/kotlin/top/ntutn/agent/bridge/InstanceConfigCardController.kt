@@ -127,6 +127,7 @@ internal class InstanceConfigCardController(
                 current.agyModel,
                 current.agyThoughtLevel,
                 current.agyAllowSharedAuth,
+                current.traexModel,
             )
         return if (saveConfig(next)) {
             if (
@@ -175,6 +176,7 @@ internal class InstanceConfigCardController(
                 current.agyModel,
                 current.agyThoughtLevel,
                 current.agyAllowSharedAuth,
+                current.traexModel,
             )
         return if (saveConfig(next)) {
             "已切换保存访问模式为 ${target.cliValue}。"

@@ -12,10 +12,11 @@ Codex、Traex、OpenCode、Doubao、DeepSeek Harness、AGY 的选择、认证与
 "backend": "traex",
 "sandboxMode": "read-only",
 "traexQueueStatus": true,
-"traexModelTiering": true
+"traexModelTiering": true,
+"traexModel": ""
 ```
 
-`traexQueueStatus` 控制是否展示模型容量排队状态，默认 `true`。`traexModelTiering` 控制是否启用模型档位自动升/降，默认 `true`；关闭后整条档位功能退出（不探测负载、不自动升降，`/better`、`/worse` 也被拒绝）。两者都只对 Traex 生效，其他后端忽略这些字段，修改后重启生效。
+`traexQueueStatus` 控制是否展示模型容量排队状态，默认 `true`。`traexModelTiering` 控制是否启用模型档位自动升/降，默认 `true`；关闭后整条档位功能退出（不探测负载、不自动升降，`/better`、`/worse` 也被拒绝）。两者都只对 Traex 生效，其他后端忽略这些字段，修改后重启生效。`traexModel` 为 Traex 固定模型 ID，缺省空串交给后端默认模型；非空时每一轮都用该模型覆盖提交，通常与 `traexModelTiering=false` 搭配把 Traex 锁到指定模型。
 
 `traexQueueStatus` 控制是否展示模型容量排队状态，默认 `true`；它是唯一只对 Traex 生效的展示开关，其他后端忽略该字段，修改后重启生效。
 
@@ -142,7 +143,7 @@ Native 登录、账号和 Agent 侧会话沿用 Doubao CLI 的现有状态，可
 
 `cot` 模式展示默认折叠的思考、公开说明与工具过程，最终答案独立结果卡交付。思考来自 ACP 的明确思考事件，独立累积、分片节流，不进入最终答案，日志与本地 COT 恢复记录不保存正文。显式 `cardkit` 配置保留单卡展示。模型和推理强度取会话实际报告的配置，恢复旧会话不覆盖为新会话默认值。
 
-Doubao 支持 `/new`、`/resume`。空 ACP 会话在首次 prompt 前不可跨进程恢复，因此 `/new` 仍在同一会话中执行一次 `InitialSessionPrompt` 初始化，不额外排队第二轮，无模型自动超时。新会话使用 UUID；旧数字 ID 经目录列表核实后映射到 `conversation-<ID>`，对外保留旧 ID，映射不明时保留旧绑定并拒绝自动新建。仅允许当前聊天已登记的会话；CLI/TUI 可互续不代表允许导入外部活动不明的会话。
+Doubao 支持 `/new`、`/resume`。空 ACP 会话在首次 prompt 前不可跨进程恢复，因此 `/new` 仍在同一会话中执行一次 `InitialSessionPrompt` 初始化，不额外排队第二轮，无模型自动超时。新会话使用 UUID；旧数字 ID 经目录列表核实后映射到 `conversation-<ID>`，对外保留旧 ID，普通消息遇到本地登记缺失、完整列表查无旧映射或原生会话已不存在时，会提示上下文已失效，再新建会话处理本条消息一次。显式选择的会话和初始化提交结果不明的会话保留原绑定。仅允许当前聊天已登记的会话；CLI/TUI 可互续不代表允许导入外部活动不明的会话。
 
 共享进程保留已打开会话，后续直接 prompt；已加载会话达到 64 个后停止向旧进程提交新任务，等待在途操作结束，再轮换并按需 load 历史。并发创建可短暂超过该软阈值，额外数量受在途操作量约束。轮换期间的等待可由 stop 取消。没有单会话 close RPC，不会为了某个聊天停止共享进程。
 

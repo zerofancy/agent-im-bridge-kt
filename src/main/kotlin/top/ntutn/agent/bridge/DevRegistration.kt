@@ -121,6 +121,7 @@ internal fun BridgeConfig.withBackend(
         agyModel,
         agyThoughtLevel,
         allowSharedAuth,
+        traexModel,
     )
 
 fun registerTelegram(): BridgeConfig {
