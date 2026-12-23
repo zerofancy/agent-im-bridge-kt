@@ -58,6 +58,14 @@ class ModelRoutingService(
         }
     }
 
+    /** /better：手动升一档，从下一轮投递开始生效。 */
+    suspend fun better(chatId: String): ManualResult =
+        withRouter(chatId) { router -> router.better(Instant.now(clock)) }
+
+    /** /worse：手动降一档，从下一轮投递开始生效。 */
+    suspend fun worse(chatId: String): ManualResult =
+        withRouter(chatId) { router -> router.worse(Instant.now(clock)) }
+
     /** 当前聊天选中的档位，仅供诊断。 */
     suspend fun currentTier(chatId: String): String =
         withRouter(chatId) { router -> router.state.currentTierId }

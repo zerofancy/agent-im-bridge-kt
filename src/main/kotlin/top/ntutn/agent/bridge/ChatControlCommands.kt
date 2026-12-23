@@ -6,6 +6,7 @@ import kotlinx.coroutines.future.await
 import kotlinx.coroutines.sync.withLock
 import top.ntutn.agent.bridge.ChatWork as Work
 import top.ntutn.agent.bridge.ChatWorkStage as Stage
+import top.ntutn.agent.bridge.modelroute.ManualResult
 
 // Called under the state mutex: reserve state or capture a snapshot before any suspension.
 internal fun ChatService.prepareControl(work: Work, command: BridgeCommand): suspend () -> Unit {
@@ -61,6 +62,34 @@ internal fun ChatService.prepareControl(work: Work, command: BridgeCommand): sus
                         route,
                         "当前目录：${sessions.workspace(sessionKey(route.chatId, route.topicId))}",
                     )
+                }
+            }
+        }
+        "/better",
+        "/worse" -> {
+            val routing = modelRouting
+            if (routing == null) {
+                reply(
+                    "模型档位切换只对 Traex 且 traexModelTiering 开启时可用；当前后端 ${runner.displayName}。",
+                )
+            } else {
+                val chat = work.input?.sessionChatId ?: route.chatId
+                suspend {
+                    try {
+                        val result =
+                            if (command.name == "/better") {
+                                routing.better(chat)
+                            } else {
+                                routing.worse(chat)
+                            }
+                        send(route, manualSwitchText(result))
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        FatalErrorHandler.rethrowProgrammingError(e)
+                        log.warn("档位切换失败 chatId={} command={}", chat, command.name)
+                        send(route, "档位切换失败，档位保持不变；详情见 Bridge 日志。")
+                    }
                 }
             }
         }
@@ -413,3 +442,14 @@ private fun ChatService.prepareSessionControl(
         }
     }
 }
+
+/** 手动档位切换的用户可见结果；[ManualResult.Rejected] 直接沿用路由器的拒绝原因。 */
+private fun manualSwitchText(result: ManualResult): String =
+    when (result) {
+        is ManualResult.Switched -> {
+            // 方向由 SwitchTrigger 决定，文案只展示切换前后的档位名称。
+            "档位已切换：${result.event.from.displayName} → ${result.event.to.displayName}，从下一轮投递生效。" +
+                "手动切换后 1 小时内不会自动升回。"
+        }
+        is ManualResult.Rejected -> "${result.message}；档位未变化。"
+    }

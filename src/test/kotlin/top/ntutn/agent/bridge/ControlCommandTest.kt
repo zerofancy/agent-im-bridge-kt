@@ -8,7 +8,12 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.future.await
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
 import org.junit.jupiter.api.io.TempDir
+import top.ntutn.agent.bridge.modelroute.ModelHealthProbe
+import top.ntutn.agent.bridge.modelroute.ModelRoutingService
 import top.ntutn.agent.bridge.storage.SessionKey
 import top.ntutn.agent.bridge.storage.SessionStore
 
@@ -247,6 +252,64 @@ class ControlCommandTest {
             svc.accept(route("a", "config"), "/config").await()
             assertTrue(calls.isEmpty())
             assertEquals(listOf(route("a", "config")), shown)
+        } finally {
+            svc.close()
+        }
+    }
+
+    @Test
+    fun `better and worse move one tier and bypass the model queue`(): Unit = runBlocking {
+        val calls = Collections.synchronizedList(mutableListOf<String>())
+        val routing =
+            ModelRoutingService(
+                root = temp.resolve("model-router"),
+                probe = ModelHealthProbe { null },
+                clock = Clock.fixed(Instant.parse("2026-12-16T07:00:00Z"), ZoneOffset.UTC),
+            )
+        val svc =
+            ChatService(
+                runner {
+                    calls.add(it)
+                    AgentResult.Success("ok")
+                },
+                SessionStore(temp.resolve("sessions.json")),
+                ::key,
+                modelRouting = routing,
+                sender = sender,
+            )
+        try {
+            routing.beginTurn("a")
+            svc.accept(route("a", "worse"), "/worse").await()
+            assertTrue(calls.isEmpty(), "档位命令不应进入模型队列")
+            assertTrue(response("worse").contains("GPT-6.2-Astra"))
+            assertTrue(response("worse").contains("GPT-6.2-Sol"))
+            assertEquals("gpt-6.2-sol", routing.currentTier("a"))
+
+            svc.accept(route("a", "better"), "/better").await()
+            assertTrue(response("better").contains("从下一轮投递生效"))
+            assertEquals("gpt-6.2-astra", routing.currentTier("a"))
+        } finally {
+            svc.close()
+        }
+    }
+
+    @Test
+    fun `tier commands report unavailability without a routing service`(): Unit = runBlocking {
+        val calls = Collections.synchronizedList(mutableListOf<String>())
+        val svc =
+            ChatService(
+                runner {
+                    calls.add(it)
+                    AgentResult.Success("ok")
+                },
+                SessionStore(temp.resolve("sessions.json")),
+                ::key,
+                sender = sender,
+            )
+        try {
+            svc.accept(route("a", "better"), "/better").await()
+            assertTrue(calls.isEmpty())
+            assertTrue(response("better").contains("只对 Traex"))
         } finally {
             svc.close()
         }
