@@ -2,6 +2,7 @@ package top.ntutn.agent.bridge.backend
 
 import com.google.gson.JsonObject
 import java.io.IOException
+import top.ntutn.agent.bridge.SessionControlException
 import top.ntutn.agent.bridge.bounded
 import top.ntutn.agent.bridge.string
 
@@ -36,5 +37,5 @@ internal fun doubaoRpcFailure(error: JsonObject, method: String, id: Long): Doub
     return DoubaoRpcFailure(code, method, id, uncertain, rawDetail)
 }
 
-/** An owned legacy ID is absent from the public ACP migration listing. */
-internal class DoubaoLegacySessionUnavailable : IOException("legacy_session_unmapped")
+/** The binding cannot be restored and the prompt has not been submitted. */
+internal class DoubaoSessionMissing(message: String) : SessionControlException(message)

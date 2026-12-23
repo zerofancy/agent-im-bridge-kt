@@ -4,11 +4,15 @@ import com.google.gson.JsonParser
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.future.await
 import org.junit.jupiter.api.io.TempDir
 import top.ntutn.agent.bridge.*
+import top.ntutn.agent.bridge.storage.SessionKey
+import top.ntutn.agent.bridge.storage.SessionStore
 
 class DoubaoAcpRunnerTest {
     @TempDir lateinit var temp: Path
@@ -44,22 +48,62 @@ class DoubaoAcpRunnerTest {
         }
 
     @Test
-    fun `unlisted legacy session preserves binding with actionable diagnostic`(): Unit =
+    fun `unlisted legacy session reports missing before submitting a prompt`(): Unit = runBlocking {
+        val id = "38452710607246850"
+        val registry = DoubaoSessionRegistry(temp.resolve("runtime/session-registry"))
+        registry.record(id, temp, "legacy")
+        runner().use { runner ->
+            val result = assertIs<AgentResult.Failure>(runner.run("request", id, temp, mode))
+            assertEquals(AgentResult.Kind.SESSION_MISSING, result.kind)
+            assertEquals(id, result.sessionId)
+            assertTrue(
+                calls().none { it.string("method") in setOf("session/new", "session/prompt") }
+            )
+            assertEquals(id, runner.inspectSession(id).id)
+            assertFailsWith<SessionControlException> { runner.prepareResume(id, temp, mode) }
+        }
+    }
+
+    @Test
+    fun `topic message replaces an unregistered binding and delivers the prompt once`(): Unit =
         runBlocking {
-            val id = "38452710607246850"
-            val registry = DoubaoSessionRegistry(temp.resolve("runtime/session-registry"))
-            registry.record(id, temp, "legacy")
-            runner().use { runner ->
-                val result = assertIs<AgentResult.Failure>(runner.run("request", id, temp, mode))
-                assertEquals(AgentResult.Kind.PROTOCOL, result.kind)
-                assertEquals("legacy_session_unmapped", result.diagnostic)
-                assertEquals(id, result.sessionId)
-                assertTrue(
-                    calls().none { it.string("method") in setOf("session/new", "session/prompt") }
+            val route = ReplyRoute("group", "message", topicId = "topic")
+            val key =
+                SessionKey(
+                    "app",
+                    route.chatId,
+                    temp.toRealPath().toString(),
+                    temp.resolve("runtime").toString(),
+                    "doubao",
+                    route.topicId,
                 )
-                assertEquals(id, runner.inspectSession(id).id)
-                assertFailsWith<SessionControlException> { runner.prepareResume(id, temp, mode) }
-            }
+            val storePath = temp.resolve("sessions.json")
+            val store = SessionStore(storePath)
+            val missing = "12345678901234567"
+            store.set(key, missing)
+            val replies = CopyOnWriteArrayList<String>()
+            ChatService(
+                    runner(),
+                    store,
+                    { chat, topic -> key.copy(chatId = chat, topicId = topic) },
+                    sandboxMode = mode,
+                    sender =
+                        ReplySender { _, message ->
+                            replies += message
+                            CompletableFuture.completedFuture(Unit)
+                        },
+                )
+                .use { service ->
+                    withTimeout(10_000) { service.accept(route, "retry-marker").await() }
+                }
+            val fresh = assertNotNull(SessionStore(storePath).get(key))
+            assertNotEquals(missing, fresh)
+            assertTrue(replies.any { it.contains("旧上下文") })
+            assertTrue(replies.any { it.contains("retry-marker") })
+            assertEquals(1, calls().count { it.string("method") == "session/new" })
+            val prompt = calls().single { it.string("method") == "session/prompt" }
+            assertEquals(fresh, prompt.getAsJsonObject("params").string("sessionId"))
+            assertTrue(prompt.toString().contains("retry-marker"))
         }
 
     @Test
@@ -330,7 +374,7 @@ class DoubaoAcpRunnerTest {
                 }
             )
             assertEquals(
-                AgentResult.Kind.PROTOCOL,
+                AgentResult.Kind.SESSION_MISSING,
                 assertIs<AgentResult.Failure>(runner.run("unknown", "87654321", temp, mode)).kind,
             )
         }

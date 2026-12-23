@@ -163,12 +163,8 @@ class DoubaoAcpRunner(
             }
         } catch (_: DoubaoStorageFailure) {
             return failure(AgentResult.Kind.STORAGE)
-        } catch (_: DoubaoLegacySessionUnavailable) {
-            return AgentResult.Failure(
-                AgentResult.Kind.PROTOCOL,
-                sessionId = observed,
-                diagnostic = "legacy_session_unmapped",
-            )
+        } catch (_: DoubaoSessionMissing) {
+            return failure(AgentResult.Kind.SESSION_MISSING)
         } catch (_: SessionControlException) {
             return failure(AgentResult.Kind.PROTOCOL)
         } catch (_: IOException) {
@@ -270,8 +266,6 @@ class DoubaoAcpRunner(
             runtime.use { server ->
                 try {
                     sessions.open(server, sessionId, sessionWorkspace(workspace))
-                } catch (_: DoubaoLegacySessionUnavailable) {
-                    throw SessionControlException("旧会话未出现在 ACP 列表，无法核实映射；旧绑定和历史保留，请 /new 新建上下文。")
                 } catch (error: DoubaoRpcFailure) {
                     if (error.uncertain) {
                         withContext(NonCancellable) { server.exited.await() }

@@ -15,8 +15,7 @@ internal class DoubaoAcpSessions(
             throw SessionControlException("Doubao Session ID 格式无效，当前会话未变。")
         }
         val workspace =
-            registry.workspace(id)
-                ?: throw SessionControlException("该 Doubao 会话未由 Bridge 登记，无法安全恢复。")
+            registry.workspace(id) ?: throw DoubaoSessionMissing("该 Doubao 会话未由 Bridge 登记，无法安全恢复。")
         return SessionDescriptor(id, sessionWorkspace(workspace), active = false, origin = "bridge")
     }
 
@@ -36,22 +35,29 @@ internal class DoubaoAcpSessions(
                     onLateFailure = { settleFailure(server, it) },
                     awaitSettlement = true,
                 )
-            val found =
-                page["sessions"]
-                    ?.arrayOrNull()
-                    ?.mapNotNull { it.objectOrNull() }
-                    ?.firstOrNull {
-                        it.string("sessionId") == target && it.string("cwd") == workspace.toString()
+            val items = page["sessions"]?.arrayOrNull() ?: throw DoubaoProtocolFailure()
+            for (item in items) {
+                val session = item.objectOrNull() ?: throw DoubaoProtocolFailure()
+                val sessionId = session.string("sessionId") ?: throw DoubaoProtocolFailure()
+                if (sessionId == target) {
+                    if (session.string("cwd") != workspace.toString()) {
+                        throw SessionControlException("目标会话工作目录不同，当前绑定未变。")
                     }
-            if (found != null) {
-                return target
+                    return target
+                }
             }
-            cursor = page.string("nextCursor")
+            val next = page["nextCursor"]
+            cursor =
+                if (next == null || next.isJsonNull) {
+                    null
+                } else {
+                    page.string("nextCursor") ?: throw DoubaoProtocolFailure()
+                }
             if (cursor != null && !seen.add(cursor)) {
                 throw DoubaoProtocolFailure()
             }
         } while (cursor != null)
-        throw DoubaoLegacySessionUnavailable()
+        throw DoubaoSessionMissing("旧会话未出现在 ACP 列表，无法恢复。")
     }
 
     suspend fun open(

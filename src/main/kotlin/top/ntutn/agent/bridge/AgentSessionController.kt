@@ -11,7 +11,7 @@ data class SessionDescriptor(
     val externalActivityVerified: Boolean = false,
 )
 
-class SessionControlException(val userMessage: String) : Exception(userMessage)
+open class SessionControlException(val userMessage: String) : Exception(userMessage)
 
 interface AgentSessionController {
     /**
