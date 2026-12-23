@@ -33,13 +33,14 @@ internal class ReplyDelivery(
                 }
                 is AgentResult.Failure -> {
                     log.warn(
-                        "${backendName} 失败 chatId={} messageId={} sessionId={} kind={} exitCode={} diagnostic={}",
+                        "${backendName} 失败 chatId={} messageId={} sessionId={} kind={} exitCode={} diagnostic={} detail={}",
                         route.chatId,
                         route.messageId,
                         result.sessionId,
                         result.kind,
                         result.exitCode,
                         result.diagnostic,
+                        result.detail ?: "-",
                     )
                     when (result.kind) {
                         AgentResult.Kind.START -> {
@@ -49,7 +50,7 @@ internal class ReplyDelivery(
                             "${backendName} 当前轮已中断，会话保留。"
                         }
                         AgentResult.Kind.EXECUTION -> {
-                            "${backendName} 执行失败，已保留会话，请检查本机登录、网络及配置。"
+                            executionFailureText(result)
                         }
                         AgentResult.Kind.EMPTY -> {
                             "${backendName} 未返回有效答案，已保留会话。"
@@ -84,6 +85,40 @@ internal class ReplyDelivery(
             },
             presentation,
         )
+    }
+
+    /**
+     * 执行阶段失败的文案：区分“模型繁忙”和真正的执行失败，避免把限流误导成本机登录或网络问题。
+     *
+     * 原始错误只进日志；这里只按稳定诊断码分类，并附上失败前已产出的内容。
+     */
+    private fun executionFailureText(result: AgentResult.Failure): String {
+        val busy = result.diagnostic == "model_overloaded"
+        val head =
+            if (busy) {
+                "${backendName} 模型当前繁忙，本轮未完成"
+            } else {
+                "${backendName} 执行失败"
+            }
+        val tail =
+            if (busy) {
+                "已完成的步骤、会话和目录均已保留，稍后可重发原请求。"
+            } else {
+                "已完成的步骤、会话和目录均已保留，请检查本机登录、网络及配置。"
+            }
+        val partial = result.partialAnswer?.trim()?.takeIf { it.isNotEmpty() }
+        return buildString {
+            append(head).append("。").append(tail)
+            if (partial != null) {
+                val excerpt =
+                    if (partial.length > MAX_PARTIAL_CHARS) {
+                        partial.take(MAX_PARTIAL_CHARS) + "…"
+                    } else {
+                        partial
+                    }
+                append("\n\n本轮已完成的部分输出：\n").append(excerpt)
+            }
+        }
     }
 
     private suspend fun deliverAnswer(
@@ -252,3 +287,6 @@ internal class ReplyDelivery(
         }
     }
 }
+
+/** 失败文案里附带的已完成输出上限。 */
+private const val MAX_PARTIAL_CHARS = 800

@@ -24,7 +24,12 @@ sealed class AgentResult {
         val kind: Kind,
         val exitCode: Int? = null,
         override val sessionId: String? = null,
+        /** 稳定的诊断码，用于分支判定，不直接展示给用户。 */
         val diagnostic: String? = null,
+        /** 后端原始错误详情，仅进日志，不直接展示给用户。 */
+        val detail: String? = null,
+        /** 失败前已经产出的内容，用于告知用户已完成的部分。 */
+        val partialAnswer: String? = null,
     ) : AgentResult()
 
     enum class Kind {

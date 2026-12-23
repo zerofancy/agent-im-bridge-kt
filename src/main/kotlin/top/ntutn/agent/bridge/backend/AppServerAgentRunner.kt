@@ -150,7 +150,7 @@ open class AppServerAgentRunner(val backend: BackendSpec, queueStatus: Boolean =
         onSession: suspend (String) -> Unit,
     ): AgentResult = coroutineScope {
         var observed = sessionId
-        fun failure(kind: AgentResult.Kind) = AgentResult.Failure(kind, sessionId = observed)
+        val failure = TurnFailureBuilder(observed)
         if (handle.stopRequested) {
             return@coroutineScope failure(AgentResult.Kind.STOPPED)
         }
@@ -292,7 +292,8 @@ open class AppServerAgentRunner(val backend: BackendSpec, queueStatus: Boolean =
                     } catch (e: AgentSessionSubmissionFailure) {
                         return@coroutineScope failure(e.kind)
                     } catch (e: RpcFailure) {
-                        return@coroutineScope failure(AgentResult.Kind.EXECUTION)
+                        val failed = failure(AgentResult.Kind.EXECUTION, detail = e.safeReason())
+                        return@coroutineScope failed
                     } catch (_: TransportFailure) {
                         handle.onRunEvent(AgentRunEvent(AgentRunEvent.Kind.UNKNOWN))
                         // Submission outcome is unknown. Do not release the slot while the owned
@@ -355,17 +356,8 @@ open class AppServerAgentRunner(val backend: BackendSpec, queueStatus: Boolean =
                     queueRefresh = trackQueueProgress(progress, handle)
                 }
                 val runEvents = NativeRunEvents(id, turnId, handle.onRunEvent)
-                fun finishSuccessOrEmpty(): AgentResult {
-                    val final = messages.values.filter { it.first == "final_answer" }
-                    val answer =
-                        (if (final.isNotEmpty()) {
-                                final.joinToString("\n\n") { it.second }
-                            } else {
-                                messages.values.lastOrNull { it.first == null }?.second.orEmpty()
-                            })
-                            .trim()
-                    return images.result(answer, id)
-                }
+                fun finishSuccessOrEmpty(): AgentResult =
+                    images.result(finalAnswerText(messages), id)
                 for (event in events) {
                     runEvents.accept(event)
                     progress.accept(event)?.let(handle.onProgress)
@@ -402,18 +394,27 @@ open class AppServerAgentRunner(val backend: BackendSpec, queueStatus: Boolean =
                                 continue
                             }
                             val status = turn.string("status")
+                            val detail = turnErrorMessage(turn)
                             log.info(
-                                "${displayName} 轮次结束 requestId={} sessionId={} turnId={} status={}",
+                                "${displayName} 轮次结束 requestId={} sessionId={} turnId={} status={} detail={}",
                                 handle.requestId,
                                 id,
                                 turnId,
                                 status,
+                                detail ?: "-",
                             )
                             if (handle.stopRequested || status == "interrupted") {
                                 return@coroutineScope failure(AgentResult.Kind.STOPPED)
                             }
                             if (status != "completed") {
-                                return@coroutineScope failure(AgentResult.Kind.EXECUTION)
+                                val failed =
+                                    failure(
+                                        AgentResult.Kind.EXECUTION,
+                                        diagnostic = classifyTurnError(detail),
+                                        detail = detail,
+                                        partialAnswer = lastAgentText(messages),
+                                    )
+                                return@coroutineScope failed
                             }
                             return@coroutineScope finishSuccessOrEmpty()
                         }
