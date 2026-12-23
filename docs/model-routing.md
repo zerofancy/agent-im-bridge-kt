@@ -16,6 +16,7 @@
 要点：
 
 - **有总开关，默认开启且只对 Traex 生效**。配置项 `traexModelTiering`（缺省 `true`）与后端共同决定 `ModelRouter(enabled = …)`：`enabled = traexModelTiering && backend == traex`。关闭后整条功能退出——不探测负载、不自动升档、排队中 `/stop` 不降档，`/better`、`/worse` 直接返回 `ManualResult.Rejected`，`RouterStatus.enabled=false` 且不列可用档位。只关闭排队展示（`traexQueueStatus`）不影响档位逻辑，两个开关互不替代。
+- **固定模型兜底**。配置项 `traexModel`（缺省空串）非空时，每一轮把该模型 ID 作为 `model` 覆盖提交；档位路由未提供本轮模型时即使用它。通常与 `traexModelTiering=false` 搭配：关闭自动选择后把 Traex 锁到指定模型。空串表示交给后端默认模型。
 - **切换前必须校验窗口**。Traex 真实窗口不单调（Seed-Evolving 1M > GPT-6.1-Sol 475k > GPT-6-Astra 272k > DeepSeek 200k），升档也可能缩小窗口；任何目标档只要装不下当前上下文就不切，`ModelLadder` 只校验 id 唯一。
 - **额度优先于强度**。额度用尽的档直接从候选里剔除；当前档额度用尽时即使没有更优档，也会换到任一可用档，不会继续消耗已经耗尽额度的模型。
 - **升级慷慨、降级克制**。升级一次跳到最优可用档；降级只降一档并校验窗口。
@@ -45,7 +46,7 @@
 | `cacheTtl` | 30min | 缓存冷透时间；30min 是「必然已冷」的保守上界，实测 TTL 更短可下调换取更多升档机会 |
 | `autoSwitchCooldown` | 20min | 自动切换防抖 |
 | `manualSwitchCooldown` | 1h | 手动切换后压制自动的时长 |
-| `loadThresholdPercent` | 100 | 100 等于「不在满载就升」，与「可接受一定排队」的定位一致 |
+| `loadThresholdPercent` | 120 | `load_percent ≤ 120` 视为可用：允许轻微超载，升档时可以接受一点排队 |
 
 ## 接入挂点
 
@@ -57,7 +58,7 @@
 | `turn/start` | `AppServerAgentRunner` 读取 `handle.modelOverride`，仅 Traex 时给 `turn/start` 加 `model`（对本轮及后续轮次生效） |
 | 一轮正常结束（含失败） | `ChatTurnExecutor` finally：`ModelRoutingService.endTurn(chatId, contextTokens)` → `updateContextTokens` + `onReplyEnd(now)`；用量来自 `thread/contextUsage` |
 | 用户 `/stop`，且当前轮已到终态 | `ChatTurnExecutor` finally 判定 `handle.stopRequested` → `stopTurn(chatId, handle.queuedAtStop)` |
-| `/better`、`/worse` 命令 | 尚未开放给聊天命令入口；`ModelRouter.better/worse` 已就绪，`ManualResult.Rejected` 直接把 message 回给用户 |
+| `/better`、`/worse` 命令 | 已接入聊天控制命令：`ChatControlCommands` 调 `ModelRoutingService.better/worse`，即时回复切换结果；只对 Traex 生效，切换从下一轮投递开始，`ManualResult.Rejected` 直接把 message 回给用户 |
 | 进程启动 / 退出 | 服务按聊天懒加载 `StateStore.load(...)`，每次状态变化后 `StateStore.save(...)` 原子落盘 |
 
 判定时机是「出队投递前」而不是「刚收到消息时」：排队很久的请求真正执行时才评估，长队列后缓存已冷也能升档；收到消息即判定会让整段排队沿用旧档位。
@@ -87,7 +88,29 @@ val probe = HealthProbe { tier ->
 
 额度与重置时间完全以后端 `model/list` 的 `internal_daily_usage`（`isDepleted`、`resetTime`）为准，不在本地按天计数：额度用尽后该档当天不再入选，后端重置后自动恢复。实测只有部分 GPT 档上报额度，未上报的档视为无限额。
 
-`DefaultLadder` 的 `providerModelId` 已对齐 `model/list` 的 `id`（如 `gpt-6.1-sol`、`Doubao-Seed-Evolving`），可直接用于 `turn/start` 的 `model` 参数覆盖本轮及后续轮次。
+`DefaultLadder` 的 `providerModelId` 已对齐 `model/list` 的 `id`（如 `gpt-6.2-astra`、`Doubao-Seed-Evolving`），可直接用于 `turn/start` 的 `model` 参数覆盖本轮及后续轮次。
+
+## 当前档位清单（2026-12-16，Traex 0.219.0）
+
+顺序由维护者指定，来源是本机 `model/list`（全部 `access=allowed`）：
+
+| # | 档位 | 窗口 | 说明 |
+|---|---|---|---|
+| 1 | `gpt-6.2-astra` | 272K | 最新 GPT 旗舰（beta） |
+| 2 | `gpt-6.2-sol` | 475K | 最新 GPT 长窗口版本（beta） |
+| 3 | `gpt-6-astra` | 272K | 上一代旗舰，有 58/天额度 |
+| 4 | `gpt-6.1-sol` | 475K | 上一代稳定档，有 80/天额度 |
+| 5 | `deepseek-v4.1-flash-1214` | 200K | Flash 新构建 |
+| 6 | `deepseek-v4.1-flash` | 200K | Flash 稳定构建 |
+| 7 | `glm-5.4` | 200K | 外部通用模型 |
+| 8 | `Doubao-Seed-Evolving` | 1M | 1M 窗口预览档 |
+| 9 | `Doubao-Seed-Code-UltraFast` | 256K | 代码模型加速版 |
+| 10 | `Doubao-Seed-2.1-Pro` | 200K | Doubao 正式旗舰 |
+| 11 | `Doubao-Seed-2.1-Turbo` | 200K | 轻量档 |
+
+不纳入可选范围：`DeepSeek-V4-Pro`、`gpt-5.6-sol/terra/luna`、`Seed-Dogfooding-2.0`、`Doubao-Seed-Code`、`aime_pc_llm_proxy_plugin`（最后一个无上下文窗口）。
+
+探测时点（15:30 左右）的 `load_percent`：gpt-6.2-astra 646%、gpt-6-astra 164%、gpt-6.2-sol 136%，超过 120% 阈值，路由会按“当前满载”跳过；gpt-6.1-sol 106% 在阈值内，仍可选。每次升档前会重新探测。档位名变了以后，旧状态文件里已移除的档位（如 `seed-evolving`）会按“旧档位回落”落到最低档。
 
 ## 验证
 

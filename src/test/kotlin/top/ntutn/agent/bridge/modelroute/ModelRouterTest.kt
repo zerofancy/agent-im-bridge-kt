@@ -22,7 +22,7 @@ class ModelRouterTest {
 
     private fun router(
         loads: Map<String, Int> = emptyMap(),
-        startTier: String = "seed-evolving",
+        startTier: String = "Doubao-Seed-2.1-Turbo",
         config: RouterConfig = RouterConfig(),
         lastReplyEndAt: Instant? = null,
         lastAutoSwitchAt: Instant? = null,
@@ -51,17 +51,17 @@ class ModelRouterTest {
 
     @Test
     fun `overflowing context leaves a tier that no longer fits`() = runBlocking<Unit> {
-        // 5.6-sol 窗口 272k，上下文已 300k：更强的 astra 同样装不下，只能换到 475k 的 6.1-sol。
+        // 6-astra 窗口 272k，上下文已 300k：更强的 6.2-astra 同样装不下，换到 475k 的 6.2-sol。
         val r =
             router(
-                startTier = "gpt-5.6-sol",
+                startTier = "gpt-6-astra",
                 hasHistory = true,
                 contextTokens = 300_000,
                 lastReplyEndAt = t0.minus(Duration.ofMinutes(39)),
             )
         val event = r.onUserMessage(t0)
         assertNotNull(event, "当前窗口装不下时应换档")
-        assertEquals("gpt-6.1-sol", r.state.currentTierId, "应换到装得下上下文的最优档")
+        assertEquals("gpt-6.2-sol", r.state.currentTierId, "应换到装得下上下文的最优档")
     }
 
     @Test
@@ -69,7 +69,7 @@ class ModelRouterTest {
         val r = router()
         val event = r.onUserMessage(t0)
         assertNotNull(event, "首条消息应升档")
-        assertEquals("gpt-6-astra", r.state.currentTierId, "首条消息直接跳到最优可用档")
+        assertEquals("gpt-6.2-astra", r.state.currentTierId, "首条消息直接跳到最优可用档")
         assertEquals(t0, r.state.lastAutoSwitchAt, "升档后应记录 lastAutoSwitchAt")
         assertNull(r.state.lastUserSwitchAt, "自动升档不应写手动时间戳")
     }
@@ -92,7 +92,7 @@ class ModelRouterTest {
                 lastReplyEndAt = t0.minus(Duration.ofMinutes(31)),
             )
         assertNotNull(late.onUserMessage(t0), "空闲 31 分钟超过 TTL，应升档")
-        assertEquals("gpt-6-astra", late.state.currentTierId, "应升到最优可用档")
+        assertEquals("gpt-6.2-astra", late.state.currentTierId, "应升到最优可用档")
     }
 
     @Test
@@ -108,16 +108,16 @@ class ModelRouterTest {
 
     @Test
     fun `saturated tier is skipped`() = runBlocking<Unit> {
-        val r = router(loads = mapOf("gpt-6-astra" to 100, "gpt-6.1-sol" to 99))
+        val r = router(loads = mapOf("gpt-6.2-astra" to 121, "gpt-6.2-sol" to 120))
         r.onUserMessage(t0)
-        assertEquals("gpt-6.1-sol", r.state.currentTierId, "100% 的档应被跳过，选中 99% 的次优档")
+        assertEquals("gpt-6.2-sol", r.state.currentTierId, "121% 的档应被跳过，选中 120% 的次优档")
     }
 
     @Test
     fun `unknown load counts as available`() = runBlocking<Unit> {
         val r = router()
         r.onUserMessage(t0)
-        assertEquals("gpt-6-astra", r.state.currentTierId, "负载未知时按可用处理，避免卡在低档")
+        assertEquals("gpt-6.2-astra", r.state.currentTierId, "负载未知时按可用处理，避免卡在低档")
     }
 
     @Test
@@ -127,11 +127,11 @@ class ModelRouterTest {
                 ladder = DefaultLadder.ladder(),
                 config = RouterConfig(),
                 probe = HealthProbe { throw IllegalStateException("probe down") },
-                initialState = RouterState(currentTierId = "seed-evolving"),
+                initialState = RouterState(currentTierId = "Doubao-Seed-2.1-Turbo"),
             )
         val event = r.onUserMessage(t0)
         assertNotNull(event, "探针抛异常应按负载未知处理，仍然升档")
-        assertEquals("gpt-6-astra", r.state.currentTierId, "探针异常不应把会话卡在低档")
+        assertEquals("gpt-6.2-astra", r.state.currentTierId, "探针异常不应把会话卡在低档")
 
         val status = r.status(t0)
         assertEquals(
@@ -146,7 +146,7 @@ class ModelRouterTest {
         val r = router()
         r.onReplyStart()
         assertNull(r.onUserMessage(t0), "agent 运行中不做自动判定")
-        assertEquals("seed-evolving", r.state.currentTierId, "运行中不应改变档位")
+        assertEquals("Doubao-Seed-2.1-Turbo", r.state.currentTierId, "运行中不应改变档位")
     }
 
     @Test
@@ -154,33 +154,33 @@ class ModelRouterTest {
         val r = router()
         r.onUserMessage(t0) // 升到顶
         r.onReplyEnd(t0.plus(Duration.ofMinutes(5)))
-        r.worse(t0.plus(Duration.ofMinutes(5))) // 手动降一档 -> gpt-6.1-sol
+        r.worse(t0.plus(Duration.ofMinutes(5))) // 手动降一档 -> gpt-6.2-sol
         assertEquals(t0.plus(Duration.ofMinutes(5)), r.state.lastUserSwitchAt, "手动切换应写时间戳")
 
         // 空闲 35 分钟（TTL 已满足）、自动冷却已满足，但手动冷却仅 35 分钟 -> 应被压制
         assertNull(r.onUserMessage(t0.plus(Duration.ofMinutes(40))), "手动切换后 1h 内不应自动升档")
-        assertEquals("gpt-6.1-sol", r.state.currentTierId, "1h 内应保持手动选择的档位")
+        assertEquals("gpt-6.2-sol", r.state.currentTierId, "1h 内应保持手动选择的档位")
 
         // 空闲 34 分钟、手动冷却 70 分钟 -> 应恢复自动升档
         r.onReplyEnd(t0.plus(Duration.ofMinutes(41)))
         assertNotNull(r.onUserMessage(t0.plus(Duration.ofMinutes(75))), "超过 1h 且满足空闲后应恢复自动升档")
-        assertEquals("gpt-6-astra", r.state.currentTierId, "应升回最优档")
+        assertEquals("gpt-6.2-astra", r.state.currentTierId, "应升回最优档")
     }
 
     @Test
     fun `manual at boundary is no-op and does not stamp`() = runBlocking<Unit> {
-        val r = router(startTier = "gpt-6-astra")
+        val r = router(startTier = "gpt-6.2-astra")
         val result = r.better(t0)
         assertTrue(result is ManualResult.Rejected, "最高档 /better 应被拒绝")
         assertNull(r.state.lastUserSwitchAt, "空操作不应写手动时间戳")
-        assertEquals("gpt-6-astra", r.state.currentTierId, "空操作不应改变档位")
+        assertEquals("gpt-6.2-astra", r.state.currentTierId, "空操作不应改变档位")
     }
 
     @Test
     fun `manual worse blocks when target window too small`() = runBlocking<Unit> {
         val r = router(startTier = "gpt-6.1-sol", contextTokens = 850_000)
         val result = r.worse(t0)
-        assertTrue(result is ManualResult.Rejected, "目标档窗口 272k 装不下 850k，应拒绝降档")
+        assertTrue(result is ManualResult.Rejected, "目标档窗口 200K 装不下 850k，应拒绝降档")
         assertEquals("gpt-6.1-sol", r.state.currentTierId, "被拒绝后档位不变")
     }
 
@@ -189,7 +189,7 @@ class ModelRouterTest {
         val r = router(startTier = "gpt-6.1-sol")
         val event = r.onUserStop(t0, wasQueued = true)
         assertNotNull(event, "排队中 /stop 应降一档")
-        assertEquals("gpt-5.6-sol", r.state.currentTierId, "应只降一档")
+        assertEquals("deepseek-v4.1-flash-1214", r.state.currentTierId, "应只降一档")
         assertNull(r.state.lastUserSwitchAt, "/stop 不应写手动时间戳")
         assertEquals(t0, r.state.lastReplyEndAt, "/stop 必须落空闲锚点")
         assertTrue(!r.state.agentBusy, "/stop 后 agent 应视为空闲")
@@ -198,7 +198,7 @@ class ModelRouterTest {
     @Test
     fun `stop downgrade does not suppress auto upgrade`() = runBlocking<Unit> {
         // hasHistory=true：走「空闲边界」判定，而不是首条消息短路分支。
-        val r = router(startTier = "gpt-6-astra", hasHistory = true)
+        val r = router(startTier = "gpt-6.2-astra", hasHistory = true)
         r.onReplyEnd(t0)
         assertNotNull(r.onUserStop(t0.plus(Duration.ofMinutes(1)), wasQueued = true), "应从最高档降至次档")
         // 下一个 30 分钟空闲边界，/stop 的效果应被自动规则重新评估（可升回）
@@ -206,12 +206,12 @@ class ModelRouterTest {
             r.onUserMessage(t0.plus(Duration.ofMinutes(40))),
             "/stop 降档不压制自动升档，空闲边界应重新升回",
         )
-        assertEquals("gpt-6-astra", r.state.currentTierId, "应升回最高档")
+        assertEquals("gpt-6.2-astra", r.state.currentTierId, "应升回最高档")
     }
 
     @Test
     fun `stop at the worst tier still stamps the anchor`() = runBlocking<Unit> {
-        val r = router(startTier = "seed-evolving")
+        val r = router(startTier = "Doubao-Seed-2.1-Turbo")
         assertNull(r.onUserStop(t0, wasQueued = true), "最低档排队中断不应降档")
         assertEquals(t0, r.state.lastReplyEndAt, "最低档 /stop 也必须落空闲锚点")
         assertTrue(!r.state.agentBusy, "/stop 后 agent 应视为空闲")
@@ -227,25 +227,25 @@ class ModelRouterTest {
 
     @Test
     fun `stop downgrade blocked by window`() = runBlocking<Unit> {
-        // gpt-5.6-sol 窗口 272k，当前上下文 700k
-        val r = router(startTier = "gpt-5.6-sol", contextTokens = 700_000)
-        assertNull(r.onUserStop(t0, wasQueued = true), "目标档窗口 272k 装不下 700k，应拒绝降档")
-        assertEquals("gpt-5.6-sol", r.state.currentTierId, "拒绝后保持原档")
+        // gpt-6-astra 窗口 272k，当前上下文 700k
+        val r = router(startTier = "gpt-6-astra", contextTokens = 700_000)
+        assertNull(r.onUserStop(t0, wasQueued = true), "目标档窗口 475k 装不下 700k，应拒绝降档")
+        assertEquals("gpt-6-astra", r.state.currentTierId, "拒绝后保持原档")
     }
 
     @Test
     fun `all better tiers saturated keeps tier without stamping`() = runBlocking<Unit> {
         val ladder = DefaultLadder.ladder()
-        val loads = ladder.tiers.associate { it.id to 100 }
+        val loads = ladder.tiers.associate { it.id to 121 }
         val r =
             router(
                 loads = loads,
-                startTier = "seed-evolving",
+                startTier = "Doubao-Seed-2.1-Turbo",
                 hasHistory = true,
                 lastReplyEndAt = t0.minus(Duration.ofMinutes(40)),
             )
         assertNull(r.onUserMessage(t0), "更优档全部满载时不应升档")
-        assertEquals("seed-evolving", r.state.currentTierId, "满载时不改变档位")
+        assertEquals("Doubao-Seed-2.1-Turbo", r.state.currentTierId, "满载时不改变档位")
         assertNull(r.state.lastAutoSwitchAt, "未实际切换不应写 lastAutoSwitchAt")
     }
 
@@ -284,37 +284,37 @@ class ModelRouterTest {
 
     @Test
     fun `depleted tier is skipped when upgrading`() = runBlocking<Unit> {
-        val health = mapOf("gpt-6-astra" to TierHealth(quotaDepleted = true, quotaUsagePercent = 100))
+        val health = mapOf("gpt-6.2-astra" to TierHealth(quotaDepleted = true, quotaUsagePercent = 100))
         val r = router(health = health)
         assertNotNull(r.onUserMessage(t0), "最优档额度用尽时应选次优档")
-        assertEquals("gpt-6.1-sol", r.state.currentTierId, "应跳过额度用尽的档")
+        assertEquals("gpt-6.2-sol", r.state.currentTierId, "应跳过额度用尽的档")
     }
 
     @Test
     fun `manually moving into a depleted tier is rejected`() = runBlocking<Unit> {
-        val health = mapOf("gpt-6.1-sol" to TierHealth(quotaDepleted = true))
-        val r = router(startTier = "gpt-6-astra", health = health)
+        val health = mapOf("gpt-6.2-sol" to TierHealth(quotaDepleted = true))
+        val r = router(startTier = "gpt-6.2-astra", health = health)
         val result = r.worse(t0)
         assertTrue(result is ManualResult.Rejected, "目标档额度用尽应拒绝降档")
-        assertEquals("gpt-6-astra", r.state.currentTierId, "被拒绝后档位不变")
+        assertEquals("gpt-6.2-astra", r.state.currentTierId, "被拒绝后档位不变")
         assertNull(r.state.lastUserSwitchAt, "被拒绝不应写手动时间戳")
     }
 
     @Test
     fun `depleted current tier falls back to another usable tier`() = runBlocking<Unit> {
-        val health = mapOf("gpt-6-astra" to TierHealth(quotaDepleted = true))
-        val r = router(startTier = "gpt-6-astra", health = health)
+        val health = mapOf("gpt-6.2-astra" to TierHealth(quotaDepleted = true))
+        val r = router(startTier = "gpt-6.2-astra", health = health)
         assertNotNull(r.onUserMessage(t0), "当前档额度用尽时必须换档")
-        assertEquals("gpt-6.1-sol", r.state.currentTierId, "应换到最优可用档")
+        assertEquals("gpt-6.2-sol", r.state.currentTierId, "应换到最优可用档")
     }
 
     @Test
     fun `status hides depleted tiers`() = runBlocking<Unit> {
-        val health = mapOf("gpt-6-astra" to TierHealth(quotaDepleted = true, quotaUsagePercent = 100))
-        val r = router(startTier = "seed-evolving", health = health)
+        val health = mapOf("gpt-6.2-astra" to TierHealth(quotaDepleted = true, quotaUsagePercent = 100))
+        val r = router(startTier = "Doubao-Seed-2.1-Turbo", health = health)
         val status = r.status(t0)
-        assertTrue("gpt-6-astra" !in status.availableTiers, "额度用尽的档不应出现在可用列表")
-        assertTrue("gpt-6.1-sol" in status.availableTiers, "其他档仍应可用")
+        assertTrue("gpt-6.2-astra" !in status.availableTiers, "额度用尽的档不应出现在可用列表")
+        assertTrue("gpt-6.2-sol" in status.availableTiers, "其他档仍应可用")
     }
 
     @Test
@@ -361,17 +361,17 @@ class ModelRouterTest {
                 probe =
                     HealthProbe { tier ->
                         probes++
-                        if (tier.id == "seed-evolving") {
+                        if (tier.id == "Doubao-Seed-2.1-Turbo") {
                             TierHealth(loadPercent = 10)
                         } else {
-                            TierHealth(loadPercent = 100)
+                            TierHealth(loadPercent = 121)
                         }
                     },
-                initialState = RouterState(currentTierId = "seed-evolving"),
+                initialState = RouterState(currentTierId = "Doubao-Seed-2.1-Turbo"),
                 enabled = false,
             )
         assertNull(r.onUserMessage(t0), "关闭后不应自动升档")
-        assertEquals("seed-evolving", r.state.currentTierId, "关闭后档位保持不变")
+        assertEquals("Doubao-Seed-2.1-Turbo", r.state.currentTierId, "关闭后档位保持不变")
         assertEquals(0, probes, "关闭后不应调用负载探测")
         assertNull(r.onUserStop(t0, wasQueued = true), "关闭后排队停止不应降档")
         assertTrue(r.better(t0) is ManualResult.Rejected, "关闭后 /better 应被拒绝")
@@ -421,6 +421,6 @@ class ModelRouterTest {
         file.writeText("currentTierId=retired-model\ncontextTokens=10\n")
 
         val restored = StateStore.load(file, ladder)
-        assertEquals("seed-evolving", restored.currentTierId, "旧档位已不在梯子中时应回落到最低档")
+        assertEquals("Doubao-Seed-2.1-Turbo", restored.currentTierId, "旧档位已不在梯子中时应回落到最低档")
     }
 }

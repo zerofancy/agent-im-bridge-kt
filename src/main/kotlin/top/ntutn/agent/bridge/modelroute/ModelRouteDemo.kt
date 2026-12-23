@@ -177,7 +177,7 @@ private fun printStatus(status: RouterStatus, config: RouterConfig, totalTiers: 
     status.remainingToUserCooldown?.takeIf { !it.isZero }?.let {
         println("  距手动冷却 : 还需 ${it.toMinutes()} 分钟")
     }
-    println("可用档位   : ${status.availableTiers.joinToString("、")}（阈值 <${config.loadThresholdPercent}%）")
+    println("可用档位   : ${status.availableTiers.joinToString("、")}（阈值 ≤${config.loadThresholdPercent}%）")
     if (status.recentSwitches.isNotEmpty()) {
         println("近期切换   :")
         status.recentSwitches.takeLast(5).forEach {

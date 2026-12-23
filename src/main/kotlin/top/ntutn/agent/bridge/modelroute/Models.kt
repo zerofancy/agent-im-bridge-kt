@@ -60,7 +60,7 @@ data class RouterConfig(
     /** 手动切换后压制自动升档的时长。 */
     val manualSwitchCooldown: Duration = Duration.ofHours(1),
     /** 负载阈值，默认 100 表示「不在满载就升」，可按需收紧。 */
-    val loadThresholdPercent: Int = 100,
+    val loadThresholdPercent: Int = 120,
 ) {
     init {
         require(!cacheTtl.isZero && !cacheTtl.isNegative) { "cacheTtl must be positive" }

@@ -279,7 +279,7 @@ class ModelRouter(
     /** 档位是否可被选择：今日额度未用尽，且负载未超过阈值。 */
     private fun usable(health: TierHealth): Boolean =
         !health.quotaDepleted &&
-            (health.loadPercent == null || health.loadPercent < config.loadThresholdPercent)
+            (health.loadPercent == null || health.loadPercent <= config.loadThresholdPercent)
 
     /** 目标档必须装得下当前上下文；Traex 真实窗口不单调，升档也可能变小。 */
     private fun fits(tier: ModelTier): Boolean = tier.contextWindow >= state.contextTokens
