@@ -23,6 +23,11 @@ data class BridgeCommand(val name: String, val argument: String) {
                 ),
                 BridgeCommandDefinition("/cd", "<path>", "空闲时切换目录，切换到不同目录后新建上下文"),
                 BridgeCommandDefinition(
+                    "/default",
+                    "[path]",
+                    "查看或修改实例默认工作目录；未单独 /cd 的聊天和新话题使用该目录",
+                ),
+                BridgeCommandDefinition(
                     "/new",
                     "[初始输入]",
                     "空闲时新建会话；/new group [群名] 在飞书建群并继承目录，不自动执行任务；/new -- <输入> 按普通新会话处理",

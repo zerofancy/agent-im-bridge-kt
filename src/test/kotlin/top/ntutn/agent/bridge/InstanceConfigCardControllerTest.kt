@@ -1,5 +1,6 @@
 package top.ntutn.agent.bridge
 
+import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.Test
 import kotlin.test.assertContains
@@ -210,6 +211,31 @@ class InstanceConfigCardControllerTest {
         assertEquals("workspace-write", finalConfig.sandboxMode)
         assertEquals(listOf("m1", "m2", "m2b", "m3", "m4"), updates.map { it.first.messageId })
         assertContains(updates.last().second.toString(), "工作区可写")
+    }
+
+    @Test
+    fun `summary and card use effective default workspace override`() = runBlocking {
+        val env = environment()
+        val path = InstanceConfigCardController.configPath(env)
+        writeConfig(path)
+        val overridden = Files.createDirectory(temp.resolve("override")).toRealPath()
+        var sent: Map<String, Any>? = null
+        val controller =
+            InstanceConfigCardController(
+                env,
+                RunOptions(temp),
+                BackendId.CODEX,
+                SandboxMode.READ_ONLY,
+                ConfigStore(path),
+                sendCard = { _, card -> sent = card },
+                updateCard = { _, _ -> },
+                defaultWorkspace = { overridden },
+            )
+
+        controller.show(ReplyRoute("chat", "msg"))
+
+        assertContains(controller.summary(), "默认工作目录：$overridden")
+        assertContains(requireNotNull(sent).toString(), overridden.toString())
     }
 
     @Test

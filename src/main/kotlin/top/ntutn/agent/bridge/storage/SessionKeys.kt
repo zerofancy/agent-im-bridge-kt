@@ -1,5 +1,6 @@
 package top.ntutn.agent.bridge.storage
 
+import com.google.gson.JsonObject
 import java.nio.file.Path
 
 data class SessionKey(
@@ -38,10 +39,28 @@ fun ChatKey.sameChatAs(other: ChatKey) =
 internal fun resolveWorkspace(
     directories: Map<ChatKey, WorkspaceEntry>,
     key: SessionKey,
+    defaultWorkspace: String? = null,
 ): Path {
     directories[key.chatKey()]?.let { return Path.of(it.workspace) }
     latestSiblingWorkspace(directories, key.chatKey())?.let { return Path.of(it) }
+    defaultWorkspace?.let { return Path.of(it) }
     return Path.of(key.workspace)
+}
+
+internal fun parseDefaultWorkspace(
+    root: JsonObject,
+    version: Int,
+    validate: (Path) -> Unit,
+): String? {
+    if (version < 6 || !root.has("defaultWorkspace")) {
+        return null
+    }
+    val field = root["defaultWorkspace"]
+    require(field.isJsonPrimitive && field.asJsonPrimitive.isString)
+    val value = field.asString
+    require(value.isNotBlank() && Path.of(value).isAbsolute)
+    validate(Path.of(value))
+    return value
 }
 
 private fun sameChatSiblings(
@@ -66,6 +85,7 @@ internal fun latestSiblingWorkspace(
     chat: ChatKey,
 ): String? =
     sameChatSiblings(directories, chat)
+        .filter { it.value.updatedAt > 0 }
         .fold(null as Map.Entry<ChatKey, WorkspaceEntry>?) { newest, entry ->
             if (newest == null || entry.value.updatedAt >= newest.value.updatedAt) {
                 entry
@@ -85,12 +105,13 @@ internal fun latestSiblingWorkspace(
 internal fun seedInheritedDirectory(
     directories: Map<ChatKey, WorkspaceEntry>,
     key: SessionKey,
+    defaultWorkspace: String? = null,
 ): LinkedHashMap<ChatKey, WorkspaceEntry> {
     val chatKey = key.chatKey()
     if (directories.containsKey(chatKey)) {
         return LinkedHashMap(directories)
     }
-    val resolved = resolveWorkspace(directories, key).toString()
+    val resolved = resolveWorkspace(directories, key, defaultWorkspace).toString()
     val inheritedAt =
         sameChatSiblings(directories, chatKey)
             .filter { it.value.workspace == resolved }

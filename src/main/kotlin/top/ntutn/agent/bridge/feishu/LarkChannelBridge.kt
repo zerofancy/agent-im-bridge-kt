@@ -92,7 +92,6 @@ private suspend fun extractCommentMessage(
     sessions: SessionStore,
     config: BridgeConfig,
     backend: BackendSpec,
-    options: RunOptions,
 ): IncomingMessage? {
     if (event.operatorId != allowedUserId) {
         return null
@@ -286,6 +285,7 @@ fun createAgentChannel(
                         }
                         Unit
                     },
+                    defaultWorkspace = { sessions.defaultWorkspace(options.workspace.toString()) },
                 )
             controller
         }
@@ -463,7 +463,6 @@ fun createAgentChannel(
                         sessions,
                         config,
                         backend,
-                        options,
                     )
                 }
             }

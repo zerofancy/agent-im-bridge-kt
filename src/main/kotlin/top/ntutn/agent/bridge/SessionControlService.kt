@@ -303,6 +303,43 @@ internal class SessionControlService(
         return true
     }
 
+    suspend fun defaultDirectory(route: ReplyRoute, argument: String): Boolean {
+        val base = sessionKey(route.chatId, route.topicId)
+        val current = sessions.defaultWorkspace(base.workspace)
+        if (argument.isEmpty()) {
+            send(
+                route,
+                "默认工作目录：$current\n未单独 /cd 的聊天和新话题使用该目录；修改用 /default <path>，当前聊天切换用 /cd <path>。",
+            )
+            return true
+        }
+        val target =
+            try {
+                withContext(Dispatchers.IO) { resolveWorkspace(argument, current) }
+            } catch (_: IllegalArgumentException) {
+                send(route, "路径无效或目录不可读取，请检查 /default 参数；默认目录未变。")
+                return false
+            }
+        if (target == current) {
+            send(route, "默认工作目录未变：$target")
+            return true
+        }
+        try {
+            sessions.changeDefaultWorkspace(target)
+        } catch (_: SessionPersistenceException) {
+            send(route, "默认目录保存失败，原默认目录未变，请检查本机存储。")
+            return false
+        } catch (_: IllegalArgumentException) {
+            send(route, "默认工作目录不能指向当前环境状态目录、其他环境或发布目录；默认目录未变。")
+            return false
+        }
+        send(
+            route,
+            "默认工作目录已修改：$current → $target\n未单独 /cd 的聊天和新话题将从下一轮使用新目录并开始新会话；已有 /cd 目录的聊天保持不变。",
+        )
+        return true
+    }
+
     private fun validateId(key: SessionKey, id: String) {
         val valid = validBackendSessionId(BackendId.parse(key.backendId), id)
         if (!valid) {

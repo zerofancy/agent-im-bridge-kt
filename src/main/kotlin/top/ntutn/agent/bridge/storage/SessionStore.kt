@@ -47,13 +47,17 @@ data class SessionSwitch(
 
 class SessionPersistenceException : RuntimeException("会话存储失败，请检查本机会话文件及磁盘权限。")
 
-class SessionStore(private val path: Path) {
+class SessionStore(
+    private val path: Path,
+    private val validateDefaultWorkspace: (Path) -> Unit = {},
+) {
     private val gson = GsonBuilder().setPrettyPrinting().create()
     private val mutex = Mutex()
     private var directories = linkedMapOf<ChatKey, WorkspaceEntry>()
     private var entries = linkedMapOf<SessionKey, SessionEntry>()
     private var catalog = linkedMapOf<Pair<SessionKey, String>, KnownSession>()
     private var switches = linkedMapOf<SessionKey, SessionSwitch>()
+    private var defaultWorkspacePath: String? = null
 
     init {
         if (Files.exists(path, NOFOLLOW_LINKS)) {
@@ -62,8 +66,10 @@ class SessionStore(private val path: Path) {
                 PlatformFiles.setPrivatePermissions(path, directory = false)
                 val root = JsonParser.parseString(Files.readString(path)).asJsonObject
                 val version = root["version"].asInt
-                require(version in 1..5)
+                require(version in 1..6)
                 require(root["version"].asString == version.toString())
+                defaultWorkspacePath =
+                    parseDefaultWorkspace(root, version, validateDefaultWorkspace)
                 if (version >= 4) {
                     validateSessionV4(root)
                 }
@@ -272,7 +278,7 @@ class SessionStore(private val path: Path) {
                 }
             val nextDirectories =
                 if (key.topicId != null) {
-                    seedInheritedDirectory(directories, key)
+                    seedInheritedDirectory(directories, key, defaultWorkspacePath)
                 } else {
                     directories
                 }
@@ -303,7 +309,18 @@ class SessionStore(private val path: Path) {
      * recently used workspace of the chat's other topics (or the configured default).
      */
     suspend fun workspace(key: SessionKey): Path =
-        mutex.withLock { resolveWorkspace(directories, key) }
+        mutex.withLock { resolveWorkspace(directories, key, defaultWorkspacePath) }
+
+    suspend fun defaultWorkspace(fallback: String): Path =
+        mutex.withLock { defaultWorkspacePath?.let(Path::of) ?: Path.of(fallback) }
+
+    suspend fun changeDefaultWorkspace(target: Path) {
+        require(target.isAbsolute)
+        withContext(Dispatchers.IO) { validateDefaultWorkspace(target) }
+        mutex.withLock {
+            commit(entries, directories, nextDefaultWorkspace = target.toString())
+        }
+    }
 
     suspend fun latestChat(appId: String, runtimeRoot: String, backendId: String): String? =
         mutex.withLock {
@@ -337,7 +354,7 @@ class SessionStore(private val path: Path) {
                         ),
                     )
                 }
-            val current = resolveWorkspace(directories, base).toString()
+            val current = resolveWorkspace(directories, base, defaultWorkspacePath).toString()
             val next =
                 LinkedHashMap(entries).apply {
                     if (target.toString() != current) {
@@ -364,7 +381,7 @@ class SessionStore(private val path: Path) {
             val next = LinkedHashMap(entries).apply { put(key, entry) }
             val nextDirectories =
                 if (key.topicId != null) {
-                    seedInheritedDirectory(directories, key)
+                    seedInheritedDirectory(directories, key, defaultWorkspacePath)
                 } else {
                     directories
                 }
@@ -407,13 +424,15 @@ class SessionStore(private val path: Path) {
         nextDirectories: LinkedHashMap<ChatKey, WorkspaceEntry>,
         nextCatalog: LinkedHashMap<Pair<SessionKey, String>, KnownSession> = catalog,
         nextSwitches: LinkedHashMap<SessionKey, SessionSwitch> = switches,
+        nextDefaultWorkspace: String? = defaultWorkspacePath,
     ) {
         withContext(NonCancellable + Dispatchers.IO) {
-            persist(next, nextDirectories, nextCatalog, nextSwitches)
+            persist(next, nextDirectories, nextCatalog, nextSwitches, nextDefaultWorkspace)
             entries = next
             directories = nextDirectories
             catalog = nextCatalog
             switches = nextSwitches
+            defaultWorkspacePath = nextDefaultWorkspace
             persistedChatKeys = (nextDirectories.keys + next.keys.map { it.chatKey() }).toSet()
         }
     }
@@ -434,6 +453,7 @@ class SessionStore(private val path: Path) {
         nextDirectories: Map<ChatKey, WorkspaceEntry>,
         nextCatalog: Map<Pair<SessionKey, String>, KnownSession>,
         nextSwitches: Map<SessionKey, SessionSwitch>,
+        nextDefaultWorkspace: String?,
     ) {
         var temp: Path? = null
         try {
@@ -442,18 +462,18 @@ class SessionStore(private val path: Path) {
             require(Files.isDirectory(parent, NOFOLLOW_LINKS))
             require(!Files.isSymbolicLink(path))
             temp = PlatformFiles.createTempFile(parent, ".sessions-", ".tmp")
-            Files.writeString(
-                temp,
-                gson.toJson(
-                    mapOf(
-                        "version" to 5,
-                        "sessions" to next.values,
-                        "workspaces" to nextDirectories.values,
-                        "catalog" to nextCatalog.values,
-                        "switches" to nextSwitches.values,
-                    )
-                ) + "\n",
-            )
+            val root =
+                linkedMapOf<String, Any>(
+                    "version" to 6,
+                    "sessions" to next.values,
+                    "workspaces" to nextDirectories.values,
+                    "catalog" to nextCatalog.values,
+                    "switches" to nextSwitches.values,
+                )
+            if (nextDefaultWorkspace != null) {
+                root["defaultWorkspace"] = nextDefaultWorkspace
+            }
+            Files.writeString(temp, gson.toJson(root) + "\n")
             Files.move(temp, path, ATOMIC_MOVE, REPLACE_EXISTING)
         } catch (_: Exception) {
             throw SessionPersistenceException()

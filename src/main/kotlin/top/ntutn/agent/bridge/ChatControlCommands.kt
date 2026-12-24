@@ -14,7 +14,7 @@ internal fun ChatService.prepareControl(work: Work, command: BridgeCommand): sus
     // Conversation slot identity: per topic in topic groups, whole chat elsewhere.
     val slot = route.scopeId
     fun reply(text: String): suspend () -> Unit = { send(route, text) }
-    if (command.name !in setOf("/cd", "/new", "/resume") && command.argument.isNotEmpty()) {
+    if (command.name !in setOf("/cd", "/default", "/new", "/resume") && command.argument.isNotEmpty()) {
         return reply("用法：${command.name}；查看 /help 获取帮助。")
     }
     return when (command.name) {
@@ -247,6 +247,13 @@ internal fun ChatService.prepareControl(work: Work, command: BridgeCommand): sus
                         }
                     }
                 }
+            }
+        }
+        "/default" -> {
+            if (draining) {
+                reply("应用升级中，暂时不能修改默认目录。")
+            } else {
+                suspend { sessionControls.defaultDirectory(route, command.argument) }
             }
         }
         else -> {

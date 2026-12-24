@@ -302,6 +302,39 @@ data class RuntimeEnvironment(val root: Path, val name: String, val release: Str
         JsonFiles.directory(attachments)
     }
 
+    fun validateDefaultWorkspace(target: Path) {
+        val own = settings
+        val other = root.resolve("environments/${if (name == "prod") { "dev" } else { "prod" }}")
+        val theirs = JsonFiles.read(other.resolve("runtime.json"))
+        val protected =
+            stateRoots(own, directory) +
+                listOf(realRuntimePath(other), realRuntimePath(root.resolve("releases"))) +
+                listOfNotNull(theirs?.let { realRuntimePath(Path.of(it["workspace"].asString)) }) +
+                theirs?.let { stateRoots(it, other) }.orEmpty()
+        val real = realRuntimePath(target)
+        require(protected.none { real.startsWith(it) || it.startsWith(real) }) {
+            "默认工作目录不能覆盖当前环境状态目录、其他环境及发布目录"
+        }
+    }
+
+    private fun stateRoots(s: JsonObject, base: Path): List<Path> =
+        listOf(
+                base.resolve("backend"),
+                base.resolve("attachments"),
+                base.resolve("tmp"),
+                base.resolve("session-registry"),
+                Path.of(s.string("codexHome") ?: base.resolve("backend/codex").toString()),
+                Path.of(s.string("doubaoHome") ?: base.resolve("backend/doubao").toString()),
+                Path.of(s.string("deepseekHome") ?: base.resolve("backend/deepseek").toString()),
+                base.resolve("backend/deepseek-launch"),
+                Path.of(s.string("agyHome") ?: base.resolve("backend/agy").toString()),
+                base.resolve("backend/agy-launch"),
+                Path.of(s.string("traeHome") ?: base.resolve("backend/trae").toString()),
+                Path.of(s.string("opencodeHome") ?: base.resolve("backend/opencode").toString()),
+                Path.of(s.string("traeCliHome") ?: base.resolve("backend/trae/cli").toString()),
+            )
+            .map(::realRuntimePath)
+
     fun verifyClasspath() {
         val actual =
             Path.of(RuntimeEnvironment::class.java.protectionDomain.codeSource.location.toURI())

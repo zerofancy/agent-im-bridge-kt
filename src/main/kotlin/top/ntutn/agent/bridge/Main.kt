@@ -110,7 +110,11 @@ fun main(args: Array<String>) {
                 throw error
             }
         val options = environment.options()
-        val sessions = SessionStore(environment.directory.resolve("sessions.json"))
+        val sessions =
+            SessionStore(
+                environment.directory.resolve("sessions.json"),
+                environment::validateDefaultWorkspace,
+            )
         val backend = environment.backend(BackendId.parse(config.backend), options)
         // Changing bot, backend or model state root creates a separate desktop history namespace.
         val desktopNamespace =

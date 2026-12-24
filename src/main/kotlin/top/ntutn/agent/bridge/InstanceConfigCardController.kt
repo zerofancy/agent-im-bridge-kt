@@ -30,6 +30,7 @@ internal class InstanceConfigCardController(
     private val configStore: ConfigStore,
     private val sendCard: suspend (ReplyRoute, Map<String, Any>) -> Unit,
     private val updateCard: suspend (ConfigActionInput, Map<String, Any>) -> Unit,
+    private val defaultWorkspace: suspend () -> Path = { options.workspace },
 ) : ConfigControls {
     private val actions = Mutex()
 
@@ -79,7 +80,7 @@ internal class InstanceConfigCardController(
             append("当前运行访问模式：${effectiveSandboxMode.cliValue}\n")
             append("已保存后端：${BackendId.parse(saved.backend).displayName}\n")
             append("已保存访问模式：${saved.sandboxMode}\n")
-            append("默认工作目录：${options.workspace}\n")
+            append("默认工作目录：${defaultWorkspace()}\n")
             append("并发上限：${options.maxConcurrentRuns}\n")
             append("配置修改需重启或重新部署后生效。")
         }
@@ -198,9 +199,10 @@ internal class InstanceConfigCardController(
             }
         }
 
-    private fun render(saved: BridgeConfig, notice: String): Map<String, Any> {
+    private suspend fun render(saved: BridgeConfig, notice: String): Map<String, Any> {
         val savedBackend = BackendId.parse(saved.backend)
         val savedSandbox = SandboxMode.parse(saved.sandboxMode)
+        val workspace = defaultWorkspace()
         return mapOf(
             "schema" to "2.0",
             "config" to mapOf("update_multi" to true),
@@ -219,7 +221,7 @@ internal class InstanceConfigCardController(
                                 "当前运行后端：${effectiveBackend.displayName}\n当前运行访问模式：${effectiveSandboxMode.cliValue}\n已保存后端：${savedBackend.displayName}\n已保存访问模式：${savedSandbox.cliValue}"
                             ),
                             markdown(
-                                "环境：${environment.name}\n运行版本：${environment.release}\n默认工作目录：${options.workspace}\n并发上限：${options.maxConcurrentRuns}"
+                                "环境：${environment.name}\n运行版本：${environment.release}\n默认工作目录：$workspace\n并发上限：${options.maxConcurrentRuns}"
                             ),
                             markdown(notice),
                             markdown("修改“已保存”配置后，需重启或重新部署当前环境才会真正切换。"),
