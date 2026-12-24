@@ -207,6 +207,59 @@ class DeepSeekSetupTests(unittest.TestCase):
             self.assertNotIn("private-authorization-response", str(caught.exception))
             popen.assert_not_called()
 
+    def test_custom_pi_ai_provider_profiles_reach_wrapper_environment(self):
+        profiles = {
+            "arkcli-agent-plan": {
+                "api": "openai-completions",
+                "apiKeyEnv": "ARKCLI_CUSTOM_API_KEY",
+                "baseURL": "http://127.0.0.1:18322/v1",
+                "models": [{"id": "coze-2.2-turbo"}],
+            }
+        }
+        atomic(self.manager.directory / "config.json", {
+            "appId": "dev-bot", "backend": "deepseek",
+            "deepseekProvider": "arkcli-agent-plan", "deepseekModel": "coze-2.2-turbo",
+        })
+        self.settings["deepseekPiAiProviders"] = profiles
+        calls = []
+
+        def invoke(argv, **kwargs):
+            calls.append(argv)
+            environment = kwargs["env"]
+            if argv[-1] == "--version":
+                return SimpleNamespace(returncode=0, stdout="v25.9.0")
+            self.assertEqual("arkcli-agent-plan", environment["BRIDGE_DEEPSEEK_PROVIDER"])
+            self.assertEqual("coze-2.2-turbo", environment["BRIDGE_DEEPSEEK_MODEL"])
+            self.assertEqual(
+                profiles,
+                json.loads(environment["BRIDGE_DEEPSEEK_PI_AI_PROVIDERS_CONFIG"]),
+            )
+            return self.status()
+
+        with patch.dict(os.environ, {
+            "BRIDGE_DEEPSEEK_PI_AI_PROVIDERS_CONFIG": '{"caller": {}}',
+        }):
+            self.run_login(invoke)
+        self.assertEqual(2, len(calls))
+
+    def test_invalid_pi_ai_provider_profiles_rejected_before_login(self):
+        atomic(self.manager.directory / "config.json", {
+            "appId": "dev-bot", "backend": "deepseek",
+            "deepseekProvider": "arkcli-agent-plan", "deepseekModel": "coze-2.2-turbo",
+        })
+        for profiles in (
+            [],
+            {"Bad_ID": {}},
+            {"arkcli-agent-plan": {"apiKeyEnv": "bad-ref"}},
+            {"arkcli-agent-plan": {"models": [{}]}},
+            {"arkcli-agent-plan": {"headers": {"Bad Name": "value"}}},
+        ):
+            self.settings["deepseekPiAiProviders"] = profiles
+            with self.subTest(profiles=profiles), self.assertRaisesRegex(
+                ValueError, "deepseekPiAiProviders"
+            ):
+                self.run_login(Mock(side_effect=AssertionError("must reject before spawning")))
+
     def test_invalid_saved_route_never_falls_back_to_caller_variables(self):
         for provider, model in (("", "gpt-6.1-sol"), ("openai-codex", None), ("private\nvalue", "model")):
             atomic(self.manager.directory / "config.json", {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { describeAuthentication } from '../auth-core.mjs';
+import { describeAuthentication, providerAuthOf } from '../auth-core.mjs';
 
 const references = {
     credentialRef: (name) => name,
@@ -39,6 +39,26 @@ test('catalog pi-ai API-key provider describes its managed key reference', async
         readRecord() { throw new Error('must not read credential payload'); },
     }, { ...references, providerAuth: { env: ['XIAOMI_API_KEY'], oauth: false } });
     assert.deepEqual(result, { configured: true, source: 'file', writable: true });
+});
+
+test('explicit provider profiles derive their credential reference before native auth', () => {
+    const providers = {
+        'arkcli-agent-plan': { apiKeyEnv: 'ARKCLI_CUSTOM_API_KEY' },
+        xiaomi: {},
+    };
+    assert.deepEqual(
+        providerAuthOf('arkcli-agent-plan', providers, { declared: true }),
+        { env: ['ARKCLI_CUSTOM_API_KEY'] },
+    );
+    assert.deepEqual(
+        providerAuthOf('arkcli-agent-plan', providers, { nativeAuth: { env: ['OTHER'] } }),
+        { env: ['ARKCLI_CUSTOM_API_KEY'] },
+    );
+    assert.deepEqual(
+        providerAuthOf('xiaomi', providers, { nativeAuth: { env: ['XIAOMI_API_KEY'], oauth: false } }),
+        { env: ['XIAOMI_API_KEY'], oauth: false },
+    );
+    assert.equal(providerAuthOf('unknown', {}, undefined), undefined);
 });
 
 test('missing Codex login remains unconfigured and unsupported providers fail closed', async () => {

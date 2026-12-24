@@ -100,6 +100,55 @@ class DeepSeekConfigurationTest {
     }
 
     @Test
+    fun `runtime provider profiles are passed to controlled launcher environment`() {
+        val env = RuntimeEnvironment(temp, "dev", "r-one")
+        val work = Files.createDirectory(temp.resolve("work"))
+        val profiles =
+            json(
+                "arkcli-agent-plan" to
+                    json(
+                        "api" to "openai-completions",
+                        "apiKeyEnv" to "ARKCLI_CUSTOM_API_KEY",
+                        "baseURL" to "http://127.0.0.1:18322/v1",
+                        "models" to
+                            com.google.gson.JsonParser.parseString(
+                                """[{"id":"coze-2.2-turbo","contextWindow":1048576}]"""
+                            ),
+                    )
+            )
+        JsonFiles.write(
+            env.directory.resolve("runtime.json"),
+            json(
+                "workspace" to work.toString(),
+                "deepseekPiAiProviders" to profiles,
+            ),
+        )
+        val config = BridgeConfig("cli_test", "secret", "ou_owner", "feishu", backend = "deepseek")
+        env.validate(config)
+        val backend = env.backend(BackendId.DEEPSEEK, env.options())
+        assertEquals(
+            profiles.toString(),
+            backend.environment["BRIDGE_DEEPSEEK_PI_AI_PROVIDERS_CONFIG"],
+        )
+        for (invalid in
+            listOf(
+                """[]""",
+                """{"Bad_ID":{}}""",
+                """{"arkcli-agent-plan":[]}""",
+            )) {
+            JsonFiles.write(
+                env.directory.resolve("runtime.json"),
+                json(
+                    "workspace" to work.toString(),
+                    "deepseekPiAiProviders" to
+                        com.google.gson.JsonParser.parseString(invalid),
+                ),
+            )
+            assertFailsWith<IllegalArgumentException>(invalid) { env.validate(config) }
+        }
+    }
+
+    @Test
     fun `runtime pins deepseek executable to release and isolates node and model state`() {
         val env = RuntimeEnvironment(temp, "dev", "r-one")
         val work = Files.createDirectory(temp.resolve("work"))

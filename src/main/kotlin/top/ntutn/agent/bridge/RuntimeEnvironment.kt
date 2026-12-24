@@ -93,6 +93,8 @@ data class RuntimeEnvironment(val root: Path, val name: String, val release: Str
                     deepseekNode = s.string("deepseekNode"),
                     deepseekLaunchDirectory = directory.resolve("backend/deepseek-launch"),
                     deepseekCodexHome = path("codexHome", "backend/codex"),
+                    deepseekPiAiProviders =
+                        s.get("deepseekPiAiProviders")?.takeIf { it.isJsonObject }?.toString(),
                 )
             }
         }.copy(temporaryRoot = temporary)
@@ -114,6 +116,21 @@ data class RuntimeEnvironment(val root: Path, val name: String, val release: Str
                 ) {
                     "$key 必须使用绝对路径"
                 }
+            }
+        }
+        if (own.has("deepseekPiAiProviders")) {
+            val value = own["deepseekPiAiProviders"]
+            require(value.isJsonObject) { "deepseekPiAiProviders 必须是以 provider 为键的对象" }
+            val profiles = value.asJsonObject
+            require(profiles.entrySet().size <= 32) { "deepseekPiAiProviders 配置过多" }
+            require(value.toString().toByteArray(Charsets.UTF_8).size <= 64 * 1024) {
+                "deepseekPiAiProviders 配置过大"
+            }
+            for ((provider, profile) in profiles.entrySet()) {
+                require(provider.matches(Regex("[a-z0-9][a-z0-9-]{0,127}"))) {
+                    "deepseekPiAiProviders provider 名称无效"
+                }
+                require(profile.isJsonObject) { "deepseekPiAiProviders provider 定义无效" }
             }
         }
         require(name != "prod" || own.string("deepseekBinary") == null) {

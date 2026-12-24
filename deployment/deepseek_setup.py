@@ -15,6 +15,11 @@ from process_tree import terminate_tree
 from state_files import atomic, read
 
 
+PROVIDER_ROUTE = re.compile(r"^[a-z0-9][a-z0-9-]{0,127}$")
+CREDENTIAL_REF = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+MAX_PROVIDER_PROFILES = 32
+MAX_PROVIDER_PROFILE_BYTES = 64 * 1024
+
 SAFE_ENVIRONMENT = frozenset((
     "PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "LC_CTYPE",
     "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "http_proxy", "https_proxy",
@@ -55,9 +60,72 @@ def node_path():
     return stable_executable(executable)
 
 
+def _validate_provider_profiles(profiles):
+    if not isinstance(profiles, dict) or len(profiles) > MAX_PROVIDER_PROFILES:
+        raise ValueError("deepseekPiAiProviders 必须是以 provider 为键的对象")
+    for provider, profile in profiles.items():
+        if (
+            not isinstance(provider, str)
+            or PROVIDER_ROUTE.fullmatch(provider) is None
+            or not isinstance(profile, dict)
+        ):
+            raise ValueError("deepseekPiAiProviders provider 定义无效")
+        try:
+            encoded = json.dumps(profile, ensure_ascii=False).encode("utf-8")
+        except (TypeError, ValueError):
+            raise ValueError("deepseekPiAiProviders provider 定义无效") from None
+        if len(encoded) > MAX_PROVIDER_PROFILE_BYTES:
+            raise ValueError("deepseekPiAiProviders provider 定义过大")
+        api_key_env = profile.get("apiKeyEnv")
+        if api_key_env is not None and (
+            not isinstance(api_key_env, str) or CREDENTIAL_REF.fullmatch(api_key_env) is None
+        ):
+            raise ValueError("deepseekPiAiProviders apiKeyEnv 无效")
+        base_url = profile.get("baseURL")
+        if base_url is not None and (
+            not isinstance(base_url, str) or not base_url or len(base_url) > 2048
+            or any(ord(character) < 32 or ord(character) == 127 for character in base_url)
+        ):
+            raise ValueError("deepseekPiAiProviders baseURL 无效")
+        headers = profile.get("headers")
+        if headers is not None:
+            if not isinstance(headers, dict) or len(headers) > 64:
+                raise ValueError("deepseekPiAiProviders headers 无效")
+            for name, value in headers.items():
+                if (
+                    not isinstance(name, str) or not name or len(name) > 128
+                    or any(ord(character) < 33 or ord(character) > 126 for character in name)
+                    or not isinstance(value, str) or len(value) > 4096
+                    or any(
+                        (ord(character) < 32 and character != "\t")
+                        or ord(character) == 127
+                        for character in value
+                    )
+                ):
+                    raise ValueError("deepseekPiAiProviders headers 无效")
+        models = profile.get("models")
+        if models is not None:
+            if not isinstance(models, list) or not models or len(models) > 256:
+                raise ValueError("deepseekPiAiProviders models 无效")
+            for model in models:
+                if (
+                    not isinstance(model, dict)
+                    or not isinstance(model.get("id"), str)
+                    or not model["id"]
+                    or len(model["id"]) > 256
+                    or any(
+                        ord(character) < 32 or ord(character) == 127
+                        for character in model["id"]
+                    )
+                ):
+                    raise ValueError("deepseekPiAiProviders models 无效")
+
+
 def validate_configuration(manager, settings, config):
     if config.get("backend") != "deepseek":
         return
+    if "deepseekPiAiProviders" in settings:
+        _validate_provider_profiles(settings["deepseekPiAiProviders"])
     if manager.env == "prod" and settings.get("deepseekBinary"):
         raise ValueError("正式 DeepSeek 运行必须使用发布快照，不能设置 deepseekBinary")
     for key in ("deepseekHome", "deepseekNode", "deepseekBinary"):
@@ -209,6 +277,11 @@ def login(manager, settings, release=None):
                and not any(ord(character) < 32 for character in value) for value in (provider, model)):
         raise ValueError("DeepSeek provider/model 配置无效；不会使用调用者的模型变量")
     environment.update(BRIDGE_DEEPSEEK_PROVIDER=provider, BRIDGE_DEEPSEEK_MODEL=model)
+    profiles = settings.get("deepseekPiAiProviders")
+    if profiles is not None:
+        environment["BRIDGE_DEEPSEEK_PI_AI_PROVIDERS_CONFIG"] = json.dumps(
+            profiles, sort_keys=True, separators=(",", ":")
+        )
     target = f"{provider}/{model}"
     environment["PATH"] = settings.get("path", environment.get("PATH", os.defpath))
     _check_node(node, environment, launch)

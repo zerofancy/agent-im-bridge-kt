@@ -1,3 +1,16 @@
+// Explicit apiKeyEnv profiles take precedence over provider-native auth metadata.
+export function providerAuthOf(provider, providers, entry) {
+    const profile = providers?.[provider];
+    const apiKeyEnv =
+        profile !== null && typeof profile === 'object' && !Array.isArray(profile)
+            ? profile.apiKeyEnv
+            : undefined;
+    if (typeof apiKeyEnv === 'string' && apiKeyEnv.length > 0) {
+        return { env: [apiKeyEnv] };
+    }
+    return entry?.nativeAuth;
+}
+
 // Only public credential descriptions cross this boundary; no record payload.
 export async function describeAuthentication(
     provider,

@@ -96,6 +96,31 @@ V1 仅支持 full-access；`plan` 和 AGY terminal sandbox 不能替代项目的
 
 受控 profile 按配置的 `deepseekProvider` 启用对应的官方适配器，并将凭据源指向系统 `~/.dsh/.credentials.yaml`（可通过 `BRIDGE_DEEPSEEK_CREDENTIALS_PATH` 显式覆盖），不复制桌面 profile 或允许用户插件层。向导只读取公开的 credential 描述（是否已配置、来源或记录类型），不读取或返回凭据正文。
 
+`runtime.json` 的 `deepseekPiAiProviders` 可声明 pi-ai 目录之外的自定义 provider（如桌面 `~/.dsh/cordis.patch.yml` 中的本地代理配置），不读取桌面 patch 文件本身；provider 的 `apiKeyEnv` 指向凭据引用名，复用 `~/.dsh/.credentials.yaml` 中的登录态。配置示例：
+
+```json
+"deepseekPiAiProviders": {
+  "arkcli-agent-plan": {
+    "api": "openai-completions",
+    "apiKeyEnv": "ARKCLI_CUSTOM_API_KEY",
+    "baseURL": "http://127.0.0.1:18322/v1",
+    "displayName": "Ark Agent Plan",
+    "models": [
+      {
+        "id": "coze-2.2-turbo",
+        "contextWindow": 1048576,
+        "maxTokens": 262144,
+        "input": ["text", "image"],
+        "reasoningEfforts": {"high": "high", "low": "low", "max": "max"},
+        "compat": {"supportsReasoningEffort": true, "thinkingFormat": "openai"}
+      }
+    ]
+  }
+}
+```
+
+配合 `config.json` 的 `"deepseekProvider": "arkcli-agent-plan"`、`"deepseekModel": "coze-2.2-turbo"` 使用。启动时按 profile 的 `apiKeyEnv` 查询凭据是否已配置；`--bridge-auth-status` 与向导据此显示登录状态，不读取或输出凭据正文。provider 定义仅接受对象形式，最多 32 个 provider、整体不超过 64 KiB。
+
 认证记录存在不代表服务端仍接受它。明确的 OAuth 拒绝、限流、额度和网络失败会结束当前模型请求并返回失败，Bridge 保持运行；日志记录 RPC 方法、编号、错误码、分类与原始错误详情以便排查。未知内部异常仍交由 FatalErrorHandler 退出恢复，不能通过吞掉所有 `-32603` 错误掩盖策略或编程故障。已明确结束的失败轮次会完成初始化提交记录，关闭会话确认后才释放运行槽位。
 
 实例的运行目录默认位于 `environments/<环境>/backend/deepseek`（可通过 `runtime.json` 的 `deepseekHome` 指定绝对路径），用于存放本实例的会话、附件与临时状态；登录凭据复用系统 `~/.dsh/.credentials.yaml`。进程 cwd 是环境专用的 `backend/deepseek-launch`，聊天工作目录通过 ACP new/resume 显式传入；该启动目录不能包含 `.env`。外部环境变量中的 Key 和 Node 注入不会被继承，遥测关闭。

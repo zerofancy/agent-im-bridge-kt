@@ -33,6 +33,7 @@ data class BackendSpec(
     val deepseekNode: String? = null,
     val deepseekLaunchDirectory: Path? = null,
     val deepseekCodexHome: Path? = null,
+    val deepseekPiAiProviders: String? = null,
     val agyLaunchDirectory: Path? = null,
 ) {
     val displayName: String
@@ -71,6 +72,9 @@ data class BackendSpec(
                         "DSH_TELEMETRY_DISABLED" to "1",
                     ) +
                         (deepseekNode?.let { mapOf("BRIDGE_DEEPSEEK_NODE" to it) } ?: emptyMap()) +
+                        (deepseekPiAiProviders?.let {
+                            mapOf("BRIDGE_DEEPSEEK_PI_AI_PROVIDERS_CONFIG" to it)
+                        } ?: emptyMap()) +
                         (deepseekCodexHome?.let {
                             mapOf("BRIDGE_DEEPSEEK_CODEX_HOME" to it.toString())
                         } ?: emptyMap())

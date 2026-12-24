@@ -15,6 +15,10 @@ import subprocess
 import sys
 
 MODES = {"read-only", "workspace-write", "danger-full-access"}
+PROVIDER_ROUTE = re.compile(r"^[a-z0-9][a-z0-9-]{0,127}$")
+CREDENTIAL_REF = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+MAX_PROVIDER_PROFILES = 32
+MAX_PROVIDER_PROFILE_BYTES = 64 * 1024
 SYSTEM_ENV = {
     "PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "TERM", "DISPLAY",
     "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "XAUTHORITY",
@@ -106,6 +110,82 @@ def validate_profiles(home: Path, profile: str) -> None:
             raise LaunchError("BRIDGE_DEEPSEEK_CUSTOM_PROFILE_REJECTED")
 
 
+def _invalid_provider_profiles() -> LaunchError:
+    return LaunchError("BRIDGE_DEEPSEEK_PROVIDER_PROFILES_INVALID")
+
+
+def _validate_provider_profile(profile) -> None:
+    if not isinstance(profile, dict):
+        raise _invalid_provider_profiles()
+    api = profile.get("api")
+    if api is not None and (
+        not isinstance(api, str) or not api or len(api) > 64 or any(ord(c) < 32 for c in api)
+    ):
+        raise _invalid_provider_profiles()
+    base_url = profile.get("baseURL")
+    if base_url is not None and (
+        not isinstance(base_url, str) or not base_url or len(base_url) > 2048
+        or any(ord(c) < 32 or ord(c) == 127 for c in base_url)
+    ):
+        raise _invalid_provider_profiles()
+    api_key_env = profile.get("apiKeyEnv")
+    if api_key_env is not None and (
+        not isinstance(api_key_env, str) or CREDENTIAL_REF.fullmatch(api_key_env) is None
+    ):
+        raise _invalid_provider_profiles()
+    display_name = profile.get("displayName")
+    if display_name is not None and (
+        not isinstance(display_name, str) or len(display_name) > 256
+        or any(ord(c) < 32 for c in display_name)
+    ):
+        raise _invalid_provider_profiles()
+    headers = profile.get("headers")
+    if headers is not None:
+        if not isinstance(headers, dict) or len(headers) > 64:
+            raise _invalid_provider_profiles()
+        for name, value in headers.items():
+            if (
+                not isinstance(name, str) or not name or len(name) > 128
+                or any(ord(c) < 33 or ord(c) > 126 for c in name)
+                or not isinstance(value, str) or len(value) > 4096
+                or any((ord(c) < 32 and c != "\t") or ord(c) == 127 for c in value)
+            ):
+                raise _invalid_provider_profiles()
+    models = profile.get("models")
+    if models is not None:
+        if not isinstance(models, list) or not models or len(models) > 256:
+            raise _invalid_provider_profiles()
+        for model in models:
+            if not isinstance(model, dict):
+                raise _invalid_provider_profiles()
+            model_id = model.get("id")
+            if (
+                not isinstance(model_id, str) or not model_id or len(model_id) > 256
+                or any(ord(c) < 32 or ord(c) == 127 for c in model_id)
+            ):
+                raise _invalid_provider_profiles()
+
+
+def configured_provider_profiles(raw) -> dict[str, dict]:
+    if raw is None or raw == "":
+        return {}
+    if not isinstance(raw, str) or len(raw.encode("utf-8")) > MAX_PROVIDER_PROFILE_BYTES:
+        raise _invalid_provider_profiles()
+    try:
+        value = json.loads(raw)
+    except ValueError as error:
+        raise _invalid_provider_profiles() from error
+    if not isinstance(value, dict) or len(value) > MAX_PROVIDER_PROFILES:
+        raise _invalid_provider_profiles()
+    profiles: dict[str, dict] = {}
+    for provider, profile in value.items():
+        if not isinstance(provider, str) or PROVIDER_ROUTE.fullmatch(provider) is None:
+            raise _invalid_provider_profiles()
+        _validate_provider_profile(profile)
+        profiles[provider] = profile
+    return profiles
+
+
 def pi_ai_providers(provider: str, credentials_path: Path) -> dict[str, dict]:
     providers: dict[str, dict] = {}
     if provider not in {"deepseek-official", "deepseek-account"}:
@@ -146,10 +226,13 @@ def controlled_environment(original: dict) -> dict:
         if not value or len(value) > 256 or any(ord(character) < 32 for character in value):
             raise LaunchError("BRIDGE_DEEPSEEK_INVALID_MODEL_ROUTE")
         env[key] = value
-    env["BRIDGE_DEEPSEEK_PI_AI_PROVIDERS"] = json.dumps(
-        pi_ai_providers(env["BRIDGE_DEEPSEEK_PROVIDER"], Path(env["BRIDGE_DEEPSEEK_CREDENTIALS_PATH"])),
-        sort_keys=True,
+    providers = pi_ai_providers(
+        env["BRIDGE_DEEPSEEK_PROVIDER"], Path(env["BRIDGE_DEEPSEEK_CREDENTIALS_PATH"])
     )
+    providers.update(
+        configured_provider_profiles(original.get("BRIDGE_DEEPSEEK_PI_AI_PROVIDERS_CONFIG"))
+    )
+    env["BRIDGE_DEEPSEEK_PI_AI_PROVIDERS"] = json.dumps(providers, sort_keys=True)
     codex_enabled = original.get("BRIDGE_DEEPSEEK_CODEX_ENABLED", "0")
     if codex_enabled not in {"0", "1"}:
         raise LaunchError("BRIDGE_DEEPSEEK_CODEX_CONFIGURATION_INVALID")

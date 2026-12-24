@@ -146,6 +146,65 @@ class LauncherAuthenticationTest(unittest.TestCase):
                 {"openai-codex": {}, "xiaomi": {}},
             )
 
+    def test_explicit_pi_ai_provider_profiles_extend_catalog_routes(self):
+        import tempfile
+        profile = {
+            "api": "openai-completions",
+            "apiKeyEnv": "ARKCLI_CUSTOM_API_KEY",
+            "baseURL": "http://127.0.0.1:18322/v1",
+            "displayName": "Ark Agent Plan",
+            "models": [{"id": "coze-2.2-turbo", "contextWindow": 1048576}],
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            credentials = Path(directory) / ".credentials.yaml"
+            credentials.write_text("refs:\n  ARKCLI_CUSTOM_API_KEY: placeholder\n")
+            result = launcher.controlled_environment({
+                **self.environment,
+                "BRIDGE_DEEPSEEK_PROVIDER": "arkcli-agent-plan",
+                "BRIDGE_DEEPSEEK_MODEL": "coze-2.2-turbo",
+                "BRIDGE_DEEPSEEK_CREDENTIALS_PATH": str(credentials),
+                "BRIDGE_DEEPSEEK_PI_AI_PROVIDERS_CONFIG": json.dumps({
+                    "arkcli-agent-plan": profile,
+                }),
+            })
+        self.assertEqual(
+            json.loads(result["BRIDGE_DEEPSEEK_PI_AI_PROVIDERS"]),
+            {"arkcli-agent-plan": profile, "openai-codex": {}},
+        )
+        self.assertNotIn("BRIDGE_DEEPSEEK_PI_AI_PROVIDERS_CONFIG", result)
+
+    def test_invalid_pi_ai_provider_profiles_are_rejected(self):
+        import tempfile
+        valid = {
+            "api": "openai-completions",
+            "baseURL": "http://127.0.0.1:18322/v1",
+            "models": [{"id": "coze-2.2-turbo"}],
+        }
+        invalid = [
+            "not-json",
+            "[]",
+            json.dumps({"Bad_ID": valid}),
+            json.dumps({"arkcli-agent-plan": []}),
+            json.dumps({"arkcli-agent-plan": {"apiKeyEnv": "bad-ref"}}),
+            json.dumps({"arkcli-agent-plan": {"baseURL": "bad\nurl"}}),
+            json.dumps({"arkcli-agent-plan": {"models": []}}),
+            json.dumps({"arkcli-agent-plan": {"models": [{}]}}),
+            json.dumps({"arkcli-agent-plan": {"headers": {"Bad Name": "value"}}}),
+            json.dumps({**{"arkcli-agent-plan": valid}, "bad key": {}}),
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            credentials = Path(directory) / ".credentials.yaml"
+            credentials.write_text("")
+            for raw in invalid:
+                with self.subTest(raw=raw):
+                    with self.assertRaisesRegex(launcher.LaunchError, "PROVIDER_PROFILES_INVALID"):
+                        launcher.controlled_environment({
+                            **self.environment,
+                            "BRIDGE_DEEPSEEK_PROVIDER": "arkcli-agent-plan",
+                            "BRIDGE_DEEPSEEK_CREDENTIALS_PATH": str(credentials),
+                            "BRIDGE_DEEPSEEK_PI_AI_PROVIDERS_CONFIG": raw,
+                        })
+
     def test_native_codex_rejects_missing_ambiguous_or_overlapping_settings(self):
         enabled = {**self.environment, "BRIDGE_DEEPSEEK_CODEX_ENABLED": "1",
                    "BRIDGE_DEEPSEEK_CODEX_HOME": "/isolated/dev/backend/codex"}
