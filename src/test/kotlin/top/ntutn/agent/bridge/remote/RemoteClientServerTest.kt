@@ -96,6 +96,7 @@ class RemoteClientServerTest {
             listOf(
                 "/desktop/snapshot" to null,
                 "/desktop/events" to null,
+                "/desktop/directories" to null,
                 "/desktop/conversations" to "{}",
                 "/desktop/messages" to "{}",
             )) {
@@ -126,6 +127,11 @@ class RemoteClientServerTest {
         assertEquals(200, send(port, sessionPath, token).statusCode())
         assertEquals(404, send(port, "/status", token).statusCode())
         assertEquals(403, send(localPort, "/status", token).statusCode())
+        val directories = send(port, "/desktop/directories", token)
+        assertEquals(200, directories.statusCode())
+        assertTrue(
+            JsonParser.parseString(directories.body()).asJsonObject["path"].asString.isNotBlank()
+        )
         val chat = UUID.randomUUID().toString()
         assertEquals(
             200,

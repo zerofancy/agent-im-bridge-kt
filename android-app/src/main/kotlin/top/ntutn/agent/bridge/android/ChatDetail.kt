@@ -56,6 +56,8 @@ internal fun ColumnScope.ChatDetail(
     id: String,
     state: ChatUiState,
     actions: ChatActions,
+    directoryState: DirectoryPickerUiState = DirectoryPickerUiState(),
+    directoryActions: DirectoryPickerActions? = null,
     onAccount: () -> Unit,
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
@@ -97,6 +99,28 @@ internal fun ColumnScope.ChatDetail(
         } else {
             actions.select(null)
         }
+    }
+    if (directoryState.open && directoryActions != null) {
+        val wrappedDirectoryActions =
+            remember(directoryActions) {
+                DirectoryPickerActions(
+                    close = directoryActions.close,
+                    refresh = directoryActions.refresh,
+                    browse = directoryActions.browse,
+                    goParent = directoryActions.goParent,
+                    goHome = directoryActions.goHome,
+                    goInitial = directoryActions.goInitial,
+                    toggleHidden = directoryActions.toggleHidden,
+                    editFilter = directoryActions.editFilter,
+                    navigateToInput = directoryActions.navigateToInput,
+                    confirm = { path ->
+                        followBottom = true
+                        directoryActions.confirm(path)
+                    },
+                )
+            }
+        DirectoryPicker(directoryState, wrappedDirectoryActions)
+        return
     }
     if (!LocalInspectionMode.current) {
         BackHandler(onBack = onBack)
@@ -166,15 +190,36 @@ internal fun ColumnScope.ChatDetail(
         }
     } else {
         conversation?.let { current ->
-            Column(Modifier.padding(horizontal = 16.dp)) {
-                ExecutionLabel(current.execution)
-                if (current.workspace.isNotBlank()) {
-                    Text(
-                        current.workspace,
-                        style = MaterialTheme.typography.caption,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+            val canChangeDirectory =
+                !state.sending &&
+                    !state.retryAvailable &&
+                    current.execution.state == "空闲" &&
+                    current.execution.queued == 0
+            Row(
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    ExecutionLabel(current.execution)
+                    if (current.workspace.isNotBlank()) {
+                        Text(
+                            current.workspace,
+                            style = MaterialTheme.typography.caption,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("bridge_chat_workspace"),
+                        )
+                    }
+                }
+                TextButton(
+                    onClick = {
+                        focus.clearFocus()
+                        actions.openDirectoryPicker(current.workspace)
+                    },
+                    enabled = canChangeDirectory,
+                    modifier = Modifier.testTag("bridge_chat_change_dir"),
+                ) {
+                    Text("切换目录")
                 }
             }
         }

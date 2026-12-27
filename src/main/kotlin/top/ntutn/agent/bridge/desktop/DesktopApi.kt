@@ -15,11 +15,18 @@ import top.ntutn.agent.bridge.*
 /**
  * Mounted behind RuntimeControl's loopback bearer authentication. Never owns or closes the runner.
  */
-class DesktopApi(
+class DesktopApi
+internal constructor(
     private val history: DesktopHistory,
     private val service: ChatService,
     private val metadata: JsonObject,
+    private val directories: DesktopDirectories,
 ) : AutoCloseable {
+    constructor(
+        history: DesktopHistory,
+        service: ChatService,
+        metadata: JsonObject,
+    ) : this(history, service, metadata, DesktopDirectories())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + FatalErrorHandler.context)
     // Serializes durable admission across HTTP connections, not model execution.
     private val admission = Mutex()
@@ -39,6 +46,10 @@ class DesktopApi(
                 exchange.requestMethod == "GET" &&
                     exchange.requestURI.path == "/desktop/events" -> {
                     stream(exchange, includeLocalImagePaths)
+                }
+                exchange.requestMethod == "GET" &&
+                    exchange.requestURI.path == "/desktop/directories" -> {
+                    listDirectories(exchange)
                 }
                 exchange.requestMethod == "GET" &&
                     exchange.requestURI.rawPath.startsWith("/desktop/images/") -> {
@@ -155,6 +166,21 @@ class DesktopApi(
             }
         } finally {
             subscribers.decrementAndGet()
+        }
+    }
+
+    private suspend fun listDirectories(exchange: HttpExchange) {
+        when (val result = directories.browse(exchange.requestURI.rawQuery)) {
+            is DirectoryBrowseResult.Success -> {
+                respond(exchange, result.body)
+            }
+            is DirectoryBrowseResult.Error -> {
+                respond(
+                    exchange,
+                    json("error" to result.code, "message" to result.message),
+                    result.status,
+                )
+            }
         }
     }
 

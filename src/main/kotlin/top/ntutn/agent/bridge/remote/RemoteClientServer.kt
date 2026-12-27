@@ -320,6 +320,7 @@ internal class RemoteClientServer(
                 "POST" to "/api/v1/auth/logout",
                 "GET" to "/desktop/snapshot",
                 "GET" to "/desktop/events",
+                "GET" to "/desktop/directories",
                 "POST" to "/desktop/conversations",
                 "POST" to "/desktop/messages",
             )

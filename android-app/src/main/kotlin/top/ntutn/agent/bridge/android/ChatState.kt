@@ -1,5 +1,6 @@
 package top.ntutn.agent.bridge.android
 
+import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import okhttp3.HttpUrl
@@ -114,4 +115,24 @@ internal class ChatSession(
     var draftSave: Job? = null
     var readGeneration = Any()
     val writes = mutableSetOf<String>()
+
+    fun matches(origin: HttpUrl, token: String, environment: String): Boolean =
+        this.origin == origin && this.token == token && this.environment == environment
+
+    fun checkEnvironment(frame: ChatSnapshot) {
+        if (frame.environment != environment) {
+            throw IOException("Snapshot environment mismatch")
+        }
+    }
+
+    fun cancelRead() {
+        readGeneration = Any()
+        reading?.cancel()
+    }
+
+    fun pauseBackgroundWork() {
+        cancelRead()
+        reconciliation?.cancel()
+        draftSave?.cancel()
+    }
 }

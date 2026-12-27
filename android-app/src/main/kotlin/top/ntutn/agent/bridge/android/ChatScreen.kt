@@ -25,6 +25,7 @@ import androidx.compose.material.Surface
 import androidx.compose.material.Text
 import androidx.compose.material.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -55,6 +56,8 @@ internal class ChatActions(
     val send: () -> Unit,
     val retry: () -> Unit,
     val dismissPending: () -> Unit,
+    val openDirectoryPicker: (String) -> Unit = {},
+    val changeDirectory: (String) -> Unit = {},
 )
 
 @Composable
@@ -65,6 +68,7 @@ internal fun ChatScreen(
     onRefreshSession: () -> Unit,
     onSignOut: () -> Unit,
 ) {
+    val directoryState by controller.directories.state.collectAsState()
     val actions =
         remember(controller) {
             ChatActions(
@@ -75,9 +79,40 @@ internal fun ChatScreen(
                 send = controller::send,
                 retry = controller::retry,
                 dismissPending = controller::dismissPending,
+                openDirectoryPicker = controller.directories::open,
+                changeDirectory = controller::changeDirectory,
             )
         }
-    ChatScreen(auth, state, actions, onRefreshSession, onSignOut)
+    val directoryActions =
+        remember(controller) {
+            DirectoryPickerActions(
+                close = controller.directories::close,
+                refresh = controller.directories::refresh,
+                browse = { controller.directories.browse(it) },
+                goParent = controller.directories::goParent,
+                goHome = controller.directories::goHome,
+                goInitial = controller.directories::goInitial,
+                toggleHidden = controller.directories::toggleHidden,
+                editFilter = controller.directories::editFilter,
+                navigateToInput = controller.directories::navigateToInput,
+                confirm = { path ->
+                    val initial = controller.directories.state.value.initialPath
+                    controller.directories.close()
+                    if (path.isNotBlank() && path != initial) {
+                        controller.changeDirectory(path)
+                    }
+                },
+            )
+        }
+    ChatScreen(
+        auth,
+        state,
+        actions,
+        directoryState,
+        directoryActions,
+        onRefreshSession,
+        onSignOut,
+    )
 }
 
 @Composable
@@ -86,6 +121,8 @@ private fun ChatScreen(
     auth: AuthUiState,
     state: ChatUiState,
     actions: ChatActions,
+    directoryState: DirectoryPickerUiState,
+    directoryActions: DirectoryPickerActions,
     onRefreshSession: () -> Unit,
     onSignOut: () -> Unit,
 ) {
@@ -102,7 +139,14 @@ private fun ChatScreen(
                     ConversationList(state, listScroll, actions, onAccount = { accountOpen = true })
                 } else {
                     key(selected) {
-                        ChatDetail(selected, state, actions, onAccount = { accountOpen = true })
+                        ChatDetail(
+                            selected,
+                            state,
+                            actions,
+                            directoryState,
+                            directoryActions,
+                            onAccount = { accountOpen = true },
+                        )
                     }
                 }
             }
@@ -367,6 +411,20 @@ internal fun ChatPreview(selected: Boolean) {
                     send = {},
                     retry = {},
                     dismissPending = {},
+                ),
+            directoryState = DirectoryPickerUiState(),
+            directoryActions =
+                DirectoryPickerActions(
+                    close = {},
+                    refresh = {},
+                    browse = {},
+                    goParent = {},
+                    goHome = {},
+                    goInitial = {},
+                    toggleHidden = {},
+                    editFilter = {},
+                    navigateToInput = {},
+                    confirm = {},
                 ),
             onRefreshSession = {},
             onSignOut = {},

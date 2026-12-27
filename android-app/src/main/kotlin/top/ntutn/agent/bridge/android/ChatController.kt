@@ -23,11 +23,13 @@ internal class ChatController(
     private val scope: CoroutineScope,
     directory: File,
     private val client: ChatTransport = ChatClient(),
+    directoryTransport: DirectoryTransport? = client as? DirectoryTransport,
 ) {
     private val store = ChatDraftStore(directory)
     private val readSlot = Mutex()
     private val mutableState = MutableStateFlow(ChatUiState())
     val state = mutableState.asStateFlow()
+    val directories = DirectoryPickerController(scope, directoryTransport)
     private var current: ChatSession? = null
     private var foreground = true
 
@@ -37,13 +39,7 @@ internal class ChatController(
         environment: String,
         onUnauthorized: () -> Unit,
     ) {
-        val previous = current
-        if (
-            previous != null &&
-                previous.origin == origin &&
-                previous.token == token &&
-                previous.environment == environment
-        ) {
+        if (current?.matches(origin, token, environment) == true) {
             return
         }
         closeSession()
@@ -56,6 +52,7 @@ internal class ChatController(
                 onUnauthorized,
             )
         current = session
+        directories.openSession(origin, token, onUnauthorized)
         mutableState.value = ChatUiState(environment = environment, loading = true)
         session.scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
@@ -78,6 +75,7 @@ internal class ChatController(
     fun closeSession() {
         val session = current
         current = null
+        directories.closeSession()
         if (session != null) {
             session.draftSave?.cancel()
             queueSave(session)
@@ -95,9 +93,7 @@ internal class ChatController(
         if (foreground) {
             read(session)
         } else {
-            cancelRead(session)
-            session.reconciliation?.cancel()
-            session.draftSave?.cancel()
+            session.pauseBackgroundWork()
             queueSave(session)
             mutableState.update { it.copy(loading = false, reconnecting = false) }
         }
@@ -108,6 +104,7 @@ internal class ChatController(
         if (state.value.selectedId == id) {
             return
         }
+        directories.close()
         mutableState.update {
             it.copy(
                 selectedId = id,
@@ -167,22 +164,35 @@ internal class ChatController(
     }
 
     fun send() {
-        val session = current ?: return
         val id = state.value.selectedId ?: return
-        val draft = session.local.drafts[id] ?: return
+        val text = current?.local?.drafts?.get(id)?.text ?: return
+        submitPrompt(id, text, clearDraft = true)
+    }
+
+    fun changeDirectory(path: String) {
+        val id = state.value.selectedId ?: return
+        if (path.isBlank()) {
+            return
+        }
+        submitPrompt(id, formatCdCommand(path), clearDraft = false)
+    }
+
+    private fun submitPrompt(id: String, prompt: String, clearDraft: Boolean) {
+        val session = current ?: return
+        val draft = session.local.drafts[id] ?: LocalChatDraft()
         if (draft.pending != null || !canWrite(session)) {
             return
         }
         val requestId = UUID.randomUUID().toString()
         try {
-            validateChatMessage(id, requestId, draft.text)
+            validateChatMessage(id, requestId, prompt)
         } catch (_: ChatInputFailure) {
             message(session, "请输入有效消息。消息最多 32,000 字符，编码后不能超过 128 KiB。")
             return
         }
-        session.local =
-            session.local.edit(id, draft.copy(pending = PendingChatMessage(requestId, draft.text)))
-        submit(session, ChatSubmission(requestId, id, draft.text))
+        val pending = PendingChatMessage(requestId, prompt, clearDraft)
+        session.local = session.local.edit(id, draft.copy(pending = pending))
+        submit(session, ChatSubmission(requestId, id, prompt))
     }
 
     fun retry() {
@@ -207,7 +217,7 @@ internal class ChatController(
     }
 
     private fun read(session: ChatSession, forceSnapshot: Boolean = false) {
-        cancelRead(session)
+        session.cancelRead()
         if (!foreground || !session.loaded || state.value.oversized) {
             return
         }
@@ -252,7 +262,7 @@ internal class ChatController(
             try {
                 client.events(session.origin, session.token, id).collect { frame ->
                     if (viewIsCurrent(session, generation)) {
-                        checkEnvironment(session, frame)
+                        session.checkEnvironment(frame)
                         applySnapshot(session, frame)
                         delayMillis = 1_000
                         received = true
@@ -328,13 +338,7 @@ internal class ChatController(
     }
 
     private suspend fun snapshot(session: ChatSession, id: String?) =
-        client.snapshot(session.origin, session.token, id).also { checkEnvironment(session, it) }
-
-    private fun checkEnvironment(session: ChatSession, frame: ChatSnapshot) {
-        if (frame.environment != session.environment) {
-            throw IOException("Snapshot environment mismatch")
-        }
-    }
+        client.snapshot(session.origin, session.token, id).also { session.checkEnvironment(it) }
 
     private fun readFailed(
         session: ChatSession,
@@ -482,11 +486,6 @@ internal class ChatController(
             session.onUnauthorized()
         }
         return true
-    }
-
-    private fun cancelRead(session: ChatSession) {
-        session.readGeneration = Any()
-        session.reading?.cancel()
     }
 
     private fun viewIsCurrent(session: ChatSession, generation: Any) =

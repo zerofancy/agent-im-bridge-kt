@@ -16,9 +16,6 @@ import okhttp3.Request
 import okhttp3.Response
 import okio.Buffer
 import okio.BufferedSink
-import okio.BufferedSource
-import okio.ByteString
-import okio.ByteString.Companion.encodeUtf8
 
 internal enum class ChatImageVariant(val wireValue: String) {
     PREVIEW("preview"),
@@ -33,6 +30,15 @@ internal interface ChatImageTransport {
         variant: ChatImageVariant,
         sink: BufferedSink,
     ): String
+}
+
+internal interface DirectoryTransport {
+    suspend fun listDirectories(
+        origin: HttpUrl,
+        token: String,
+        path: String? = null,
+        showHidden: Boolean = false,
+    ): DirectoryListing
 }
 
 internal interface ChatTransport {
@@ -51,13 +57,20 @@ internal interface ChatTransport {
     )
 }
 
-internal class ChatHttpFailure(val status: Int, val retryAfter: Int? = null) : IOException()
+internal class ChatHttpFailure(
+    val status: Int,
+    val retryAfter: Int? = null,
+    val errorCode: String? = null,
+    val serverMessage: String? = null,
+) : IOException()
 
 internal class ChatPayloadTooLarge : IOException("Chat response exceeds 8 MiB")
 
 internal class ChatInputFailure(message: String = "Invalid chat input") : IOException(message)
 
 private const val MAX_SNAPSHOT_BYTES = 8L * 1024 * 1024
+private const val MAX_DIRECTORY_BYTES = 1024L * 1024
+private const val MAX_ERROR_BODY_BYTES = 4L * 1024
 private const val MAX_PREVIEW_IMAGE_BYTES = 2L * 1024 * 1024
 private const val MAX_ORIGINAL_IMAGE_BYTES = 10L * 1024 * 1024
 private const val MAX_REQUEST_BYTES = 128 * 1024
@@ -65,7 +78,7 @@ private const val MAX_PROMPT_LENGTH = 32_000
 private val acceptedImageMimes = setOf("image/jpeg", "image/png", "image/webp")
 
 internal class ChatClient(baseClient: OkHttpClient = OkHttpClient()) :
-    ChatTransport, ChatImageTransport {
+    ChatTransport, ChatImageTransport, DirectoryTransport {
     private val http = baseClient.bridgeClientBuilder().callTimeout(15, TimeUnit.SECONDS).build()
     private val streaming =
         http
@@ -116,7 +129,7 @@ internal class ChatClient(baseClient: OkHttpClient = OkHttpClient()) :
                                     if (type?.type != "text" || type.subtype != "event-stream") {
                                         throw ChatProtocolFailure()
                                     }
-                                    readSnapshots(body.source()) { bytes ->
+                                    readSnapshots(body.source(), MAX_SNAPSHOT_BYTES) { bytes ->
                                         trySend(decodeSelection(bytes, conversationId)).isSuccess
                                     }
                                 }
@@ -152,6 +165,32 @@ internal class ChatClient(baseClient: OkHttpClient = OkHttpClient()) :
             "requestId",
             requestId,
         )
+    }
+
+    override suspend fun listDirectories(
+        origin: HttpUrl,
+        token: String,
+        path: String?,
+        showHidden: Boolean,
+    ): DirectoryListing {
+        require(origin.isHttps)
+        val url = origin.newBuilder().encodedPath("/desktop/directories").query(null).fragment(null)
+        if (path != null) {
+            url.addQueryParameter("path", path)
+        }
+        if (showHidden) {
+            url.addQueryParameter("showHidden", "true")
+        }
+        val request =
+            Request.Builder()
+                .url(url.build())
+                .header("Accept", "application/json")
+                .header("Authorization", "Bearer $token")
+                .build()
+        return http.executeBridgeCall(request) { response ->
+            response.requireDirectorySuccess()
+            decodeDirectoryListing(response.readBoundedBytes(MAX_DIRECTORY_BYTES))
+        }
     }
 
     override suspend fun fetchImage(
@@ -314,9 +353,37 @@ private fun Response.requireSuccess() {
     }
 }
 
-private fun Response.readChatBytes(): ByteArray {
-    val source = body?.source() ?: throw ChatProtocolFailure()
-    if (source.request(MAX_SNAPSHOT_BYTES + 1)) {
+private fun Response.requireDirectorySuccess() {
+    if (code == 200) {
+        return
+    }
+    val retryAfter = header("Retry-After")?.toIntOrNull()?.takeIf { it > 0 }
+    var errorCode: String? = null
+    var serverMessage: String? = null
+    try {
+        val source = body.source()
+        if (!source.request(MAX_ERROR_BODY_BYTES + 1)) {
+            val parsed = decodeChatObject(source.readByteArray())
+            errorCode =
+                parsed["error"]
+                    ?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
+                    ?.asString
+            serverMessage =
+                parsed["message"]
+                    ?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
+                    ?.asString
+        }
+    } catch (_: IOException) {
+        // Ignore unparseable error bodies and fall back to HTTP status handling.
+    }
+    throw ChatHttpFailure(code, retryAfter, errorCode, serverMessage)
+}
+
+private fun Response.readChatBytes(): ByteArray = readBoundedBytes(MAX_SNAPSHOT_BYTES)
+
+private fun Response.readBoundedBytes(limit: Long): ByteArray {
+    val source = body.source()
+    if (source.request(limit + 1)) {
         throw ChatPayloadTooLarge()
     }
     return source.readByteArray()
@@ -329,106 +396,4 @@ private fun decodeSelection(bytes: ByteArray, conversationId: String?): ChatSnap
         throw ChatProtocolFailure()
     }
     return snapshot
-}
-
-private val sseLineEnd = "\r\n".encodeUtf8()
-private val sseBom = "\uFEFF".encodeUtf8()
-private val sseColon = ":".encodeUtf8()
-private val sseEvent = "event".encodeUtf8()
-private val sseData = "data".encodeUtf8()
-private val snapshotEvent = "snapshot".encodeUtf8()
-
-private fun readSnapshots(source: BufferedSource, emit: (ByteArray) -> Boolean) {
-    val lines = SseLines(source)
-    val data = Buffer()
-    var type = ByteString.EMPTY
-    var hasData = false
-    var firstLine = true
-    while (true) {
-        var line = lines.read() ?: return
-        if (firstLine) {
-            firstLine = false
-            if (line.startsWith(sseBom)) {
-                line = line.substring(sseBom.size)
-            }
-        }
-        if (line.size == 0) {
-            if (type == snapshotEvent && hasData && !emit(data.readByteArray())) {
-                return
-            }
-            type = ByteString.EMPTY
-            data.clear()
-            hasData = false
-            continue
-        }
-        val separator = line.indexOf(sseColon)
-        val field =
-            if (separator == -1) {
-                line
-            } else {
-                line.substring(0, separator)
-            }
-        if (field != sseEvent && field != sseData) {
-            continue
-        }
-        var valueStart =
-            if (separator == -1) {
-                line.size
-            } else {
-                separator + 1
-            }
-        if (valueStart < line.size && line[valueStart] == ' '.code.toByte()) {
-            valueStart++
-        }
-        val value = line.substring(valueStart)
-        if (field == sseEvent) {
-            type = value
-        } else {
-            val newline =
-                if (hasData) {
-                    1
-                } else {
-                    0
-                }
-            if (data.size + newline + value.size > MAX_SNAPSHOT_BYTES) {
-                throw ChatPayloadTooLarge()
-            }
-            if (hasData) {
-                data.writeByte('\n'.code)
-            }
-            data.write(value)
-            hasData = true
-        }
-    }
-}
-
-/** Search only bytes already read. Endless lines cannot grow the buffer beyond one frame. */
-private class SseLines(private val source: BufferedSource) {
-    private var afterCarriageReturn = false
-
-    fun read(): ByteString? {
-        if (afterCarriageReturn && source.request(1) && source.buffer[0] == '\n'.code.toByte()) {
-            source.skip(1)
-        }
-        var searched = 0L
-        // SSE field prefix and a possible BOM are outside the data-byte limit.
-        val maxLineBytes = MAX_SNAPSHOT_BYTES + 16
-        while (source.request(searched + 1)) {
-            val end = source.buffer.indexOfElement(sseLineEnd, searched)
-            if (end >= 0) {
-                if (end > maxLineBytes) {
-                    throw ChatPayloadTooLarge()
-                }
-                val line = source.readByteString(end)
-                afterCarriageReturn = source.readByte() == '\r'.code.toByte()
-                return line
-            }
-            searched = source.buffer.size
-            if (searched > maxLineBytes) {
-                throw ChatPayloadTooLarge()
-            }
-        }
-        // EOF does not dispatch an event without its final blank line.
-        return null
-    }
 }

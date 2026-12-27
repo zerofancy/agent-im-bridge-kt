@@ -12,7 +12,8 @@ internal class SessionChatTransport(
     private val sessions: DeviceSessionManager,
     private val delegate: ChatTransport = ChatClient(),
     private val imageDelegate: ChatImageTransport? = delegate as? ChatImageTransport,
-) : ChatTransport, ChatImageTransport {
+    private val directoryDelegate: DirectoryTransport? = delegate as? DirectoryTransport,
+) : ChatTransport, ChatImageTransport, DirectoryTransport {
     override suspend fun snapshot(
         origin: HttpUrl,
         token: String,
@@ -72,6 +73,18 @@ internal class SessionChatTransport(
         val loader = checkNotNull(imageDelegate) { "Image transport is not configured" }
         return authenticated(origin, token, replayRead = true) {
             loader.fetchImage(origin, it, imageId, variant, sink)
+        }
+    }
+
+    override suspend fun listDirectories(
+        origin: HttpUrl,
+        token: String,
+        path: String?,
+        showHidden: Boolean,
+    ): DirectoryListing {
+        val browser = checkNotNull(directoryDelegate) { "Directory transport is not configured" }
+        return authenticated(origin, token, replayRead = true) {
+            browser.listDirectories(origin, it, path, showHidden)
         }
     }
 
