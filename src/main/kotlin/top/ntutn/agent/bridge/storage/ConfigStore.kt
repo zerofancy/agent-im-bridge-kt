@@ -31,6 +31,8 @@ class BridgeConfig(
     val agyAllowSharedAuth: Boolean = false,
     /** Traex 固定模型 ID；非空时每一轮都覆盖该模型，自动档位（traexModelTiering）不生效。空串使用后端默认模型。 */
     val traexModel: String = "",
+    /** 中间阶段性回复外发模式：throttled（默认节流合并直发）、all（全量直发）、off（关闭，仅保留过程视图）。 */
+    val commentaryMode: String = CommentaryMode.THROTTLED.configValue,
 ) {
     val platform: String
         get() =
@@ -78,6 +80,7 @@ class BridgeConfig(
         require(feishuProgressMode in setOf("cardkit", "cot")) {
             "feishuProgressMode 必须为 cardkit 或 cot。"
         }
+        CommentaryMode.parse(commentaryMode)
         when (tenant) {
             "feishu",
             "lark" -> {
@@ -172,6 +175,10 @@ class ConfigStore(val path: Path) {
                         require(it.isJsonPrimitive && it.asJsonPrimitive.isString)
                         it.asString
                     } ?: "",
+                    json["commentaryMode"]?.let {
+                        require(it.isJsonPrimitive && it.asJsonPrimitive.isString)
+                        it.asString
+                    } ?: CommentaryMode.THROTTLED.configValue,
                 )
                 .also { it.validate() }
         } catch (_: Exception) {

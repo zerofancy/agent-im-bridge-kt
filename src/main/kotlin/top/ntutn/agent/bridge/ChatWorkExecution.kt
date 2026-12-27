@@ -22,6 +22,7 @@ internal suspend fun ChatService.execute(work: Work) {
     val started = System.nanoTime()
     val preparedPrompts = mutableListOf<PreparedPrompt>()
     var presentation: ReplyPresentation? = null
+    var commentary: CommentaryPublisher? = null
     try {
         if (mutex.withLock { closed }) {
             return
@@ -71,16 +72,47 @@ internal suspend fun ChatService.execute(work: Work) {
                                 },
                             )
                         presentation = reply
-                        work.handle.onProgress = reply::progress
-                        work.handle.onRunEvent = reply::event
-                        work.handle.onStopping = reply::stopping
-                        if (work.handle.stopRequested) {
-                            reply.stopping()
-                        }
+                    }
+                    if (
+                        commentary == null &&
+                            commentaryMode != CommentaryMode.OFF &&
+                            route.documentComment == null
+                    ) {
+                        commentary =
+                            CommentaryPublisher(
+                                CoroutineScope(currentCoroutineContext()),
+                                commentaryMode,
+                                canSend = { !work.handle.stopRequested },
+                                send = { text ->
+                                    val rewritten = presentation?.fallbackText(text) ?: text
+                                    for (chunk in splitAnswer(rewritten)) {
+                                        if (work.handle.stopRequested) {
+                                            break
+                                        }
+                                        send(route, chunk)
+                                    }
+                                },
+                            )
+                    }
+                    val activePresentation = presentation
+                    val activeCommentary = commentary
+                    work.handle.onProgress = { value -> activePresentation?.progress(value) }
+                    work.handle.onRunEvent = { value ->
+                        activePresentation?.event(value)
+                        activeCommentary?.offer(value)
+                    }
+                    work.handle.onStopping = {
+                        activePresentation?.stopping()
+                        activeCommentary?.stopping()
+                    }
+                    if (work.handle.stopRequested) {
+                        activePresentation?.stopping()
+                        activeCommentary?.stopping()
                     }
                 },
             ) ?: return
         presentation?.backendFinished(result)
+        commentary?.finishAndAwait()
         mutex.withLock {
             work.stopBackendFailed =
                 result is AgentResult.Failure && result.kind != AgentResult.Kind.STOPPED
@@ -156,10 +188,14 @@ internal suspend fun ChatService.execute(work: Work) {
         withContext(NonCancellable) {
             work.backendEnded.complete(Unit)
             try {
-                presentation?.close(
-                    "回复已结束，执行结果未确认",
-                    work.handle.stopRequested && !work.stopBackendFailed,
-                )
+                try {
+                    commentary?.close()
+                } finally {
+                    presentation?.close(
+                        "回复已结束，执行结果未确认",
+                        work.handle.stopRequested && !work.stopBackendFailed,
+                    )
+                }
             } finally {
                 work.handle.onProgress = {}
                 work.handle.onRunEvent = {}

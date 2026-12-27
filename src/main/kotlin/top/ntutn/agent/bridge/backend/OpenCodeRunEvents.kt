@@ -39,6 +39,7 @@ internal class OpenCodeRunEvents(
                         true,
                         thread,
                         turn,
+                        commentary = true,
                     )
                 }
                 if (value.string("type") == "tool") {

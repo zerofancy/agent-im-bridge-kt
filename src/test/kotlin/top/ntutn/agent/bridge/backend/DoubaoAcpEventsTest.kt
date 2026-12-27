@@ -26,6 +26,9 @@ class DoubaoAcpEventsTest {
         val ids = recorded.filter { it.kind == AgentRunEvent.Kind.TEXT }.map { it.itemId }
         assertEquals(4, ids.distinct().size)
         assertEquals(2, recorded.count { it.kind == AgentRunEvent.Kind.TEXT && it.thought })
+        val commentaryEnds =
+            recorded.filter { it.kind == AgentRunEvent.Kind.TEXT_END && it.commentary }
+        assertEquals(listOf("intermediate"), commentaryEnds.map { it.text })
     }
 
     @Test

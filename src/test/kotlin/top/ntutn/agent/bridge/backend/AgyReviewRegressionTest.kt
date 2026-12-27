@@ -315,6 +315,19 @@ class AgyReviewRegressionTest {
     }
 
     @Test
+    fun `pre-tool AGY message emits commentary end without marking final answer`() {
+        val emitted = mutableListOf<AgentRunEvent>()
+        val events = AgyEvents("session", AgentRunHandle().apply { onRunEvent = { emitted += it } })
+        events.accept(chunk("先跑一遍单测确认现状。"))
+        events.accept(json("sessionUpdate" to "tool_call", "toolCallId" to "tool-1", "title" to "Terminal"))
+        events.accept(chunk("全部修复并验证通过。"))
+        assertEquals("全部修复并验证通过。", assertIs<AgentResult.Success>(events.result("end_turn")).text)
+        val commentaryEnds =
+            emitted.filter { it.kind == AgentRunEvent.Kind.TEXT_END && it.commentary }
+        assertEquals(listOf("先跑一遍单测确认现状。"), commentaryEnds.map { it.text })
+    }
+
+    @Test
     fun `model without thought option does not inherit the previous model level`(): Unit =
         runBlocking {
             Files.createFile(temp.resolve("carbon-no-thought"))

@@ -111,4 +111,32 @@ class DeepSeekEventsTest {
         val toolEnd = runEvents.last { it.kind == AgentRunEvent.Kind.TOOL_END }
         assertTrue(toolEnd.text.contains("read src/Main.kt (limit=50)"))
     }
+
+    @Test
+    fun `pre-tool message is emitted as commentary while final answer is not`() {
+        val runEvents = mutableListOf<AgentRunEvent>()
+        val handle = AgentRunHandle().apply { onRunEvent = { runEvents += it } }
+        val events = DeepSeekEvents("session", handle)
+        events.accept(chunk("m1", "text", "我先读取配置文件确认当前模式。"))
+        events.accept(
+            json(
+                "sessionUpdate" to "tool_call",
+                "toolCallId" to "call-1",
+                "title" to "read",
+                "status" to "in_progress",
+            )
+        )
+        events.accept(
+            json(
+                "sessionUpdate" to "tool_call_update",
+                "toolCallId" to "call-1",
+                "status" to "completed",
+            )
+        )
+        events.accept(chunk("m2", "text", "最终回复内容"))
+        assertEquals("最终回复内容", assertIs<AgentResult.Success>(events.result("end_turn")).text)
+        val commentaryEnds = runEvents.filter { it.kind == AgentRunEvent.Kind.TEXT_END && it.commentary }
+        assertEquals(listOf("我先读取配置文件确认当前模式。"), commentaryEnds.map { it.text })
+        assertTrue(runEvents.none { it.kind == AgentRunEvent.Kind.TEXT_END && it.commentary && it.itemId == "m2" })
+    }
 }

@@ -180,6 +180,7 @@ fun createTelegramChannel(
             localReplies = localReplies,
             outgoingImages = outgoingImages,
             fixedModel = config.traexModel.takeIf { it.isNotBlank() },
+            commentaryMode = CommentaryMode.parse(config.commentaryMode),
         ) { route, text ->
             client.sendReply(route, text) { raw ->
                 fileLinks?.rewrite(raw, workspace(route.chatId)) ?: raw

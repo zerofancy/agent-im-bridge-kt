@@ -132,6 +132,7 @@ internal class AgyEvents(
                             true,
                             session,
                             handle.requestId,
+                            commentary = true,
                         )
                     }
                     text.clear()

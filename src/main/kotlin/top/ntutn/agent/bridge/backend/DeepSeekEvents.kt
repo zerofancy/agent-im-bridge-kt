@@ -41,12 +41,14 @@ internal class DeepSeekEvents(private val session: String, private val handle: A
                 currentMessage
                     ?.takeIf { it != id }
                     ?.let { previous ->
+                        val previousText = messages[previous].toString()
                         tracker.text(
                             previous,
-                            messages[previous].toString(),
+                            previousText,
                             true,
                             session,
                             handle.requestId,
+                            commentary = previousText.isNotBlank(),
                         )
                     }
                 currentMessage = id
@@ -123,8 +125,23 @@ internal class DeepSeekEvents(private val session: String, private val handle: A
                 begin()
                 finalAfterTool = false
                 val isNew = id !in seenTools
-                if (isNew && seenTools.size < 4096) {
-                    seenTools += id
+                if (isNew) {
+                    if (seenTools.size < 4096) {
+                        seenTools += id
+                    }
+                    currentMessage?.let { previous ->
+                        val previousText = messages[previous]?.toString().orEmpty()
+                        if (previousText.isNotBlank()) {
+                            tracker.text(
+                                previous,
+                                previousText,
+                                true,
+                                session,
+                                handle.requestId,
+                                commentary = true,
+                            )
+                        }
+                    }
                 }
                 val previous = tools[id]
                 val title =

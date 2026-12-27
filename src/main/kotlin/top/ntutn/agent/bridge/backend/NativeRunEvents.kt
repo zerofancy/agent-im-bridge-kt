@@ -52,7 +52,7 @@ internal class NativeRunEvents(
                     }
                 texts[id] = value
                 if (done) {
-                    tracker.text(id, value, true, thread, turn)
+                    tracker.text(id, value, true, thread, turn, commentary = true)
                 }
             }
             return

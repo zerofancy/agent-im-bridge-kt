@@ -9,6 +9,7 @@ data class AgentRunEvent(
     val turnId: String = "",
     val toolName: String = "",
     val thought: Boolean = false,
+    val commentary: Boolean = false,
 ) {
     enum class Kind {
         START,
@@ -36,6 +37,7 @@ internal class RunEventTracker(private val emit: (AgentRunEvent) -> Unit) {
         thread: String,
         turn: String,
         thought: Boolean = false,
+        commentary: Boolean = false,
     ) {
         if (id !in texts && texts.size >= 512) {
             return
@@ -50,12 +52,27 @@ internal class RunEventTracker(private val emit: (AgentRunEvent) -> Unit) {
                     threadId = thread,
                     turnId = turn,
                     thought = thought,
+                    commentary = commentary,
                 )
             )
         }
         texts[id] = value
         if (done && ends.add("text/$id")) {
-            emit(AgentRunEvent(AgentRunEvent.Kind.TEXT_END, id, threadId = thread, turnId = turn))
+            emit(
+                AgentRunEvent(
+                    AgentRunEvent.Kind.TEXT_END,
+                    id,
+                    if (commentary && !thought) {
+                        value
+                    } else {
+                        ""
+                    },
+                    threadId = thread,
+                    turnId = turn,
+                    thought = thought,
+                    commentary = commentary,
+                )
+            )
         }
     }
 

@@ -71,12 +71,15 @@ internal class DoubaoAcpEvents(private val session: String, private val handle: 
                 current
                     ?.takeIf { it != id }
                     ?.let { previous ->
+                        val previousThought = previous.startsWith("thought/")
                         tracker.text(
                             previous,
                             texts[previous].toString(),
                             true,
                             session,
                             handle.requestId,
+                            thought = previousThought,
+                            commentary = !previousThought,
                         )
                         finished.add(previous)
                     }
@@ -120,6 +123,22 @@ internal class DoubaoAcpEvents(private val session: String, private val handle: 
             "tool_call",
             "tool_call_update" -> {
                 val id = update.string("toolCallId") ?: return false
+                if (id !in tools) {
+                    current
+                        ?.takeIf { !it.startsWith("thought/") && it !in finished }
+                        ?.let { previous ->
+                            tracker.text(
+                                previous,
+                                texts[previous].toString(),
+                                true,
+                                session,
+                                handle.requestId,
+                                thought = false,
+                                commentary = true,
+                            )
+                            finished.add(previous)
+                        }
+                }
                 val title = update.string("title") ?: tools[id] ?: "工具"
                 val status = update.string("status")
                 tools[id] = bounded(title, 160)
@@ -157,7 +176,16 @@ internal class DoubaoAcpEvents(private val session: String, private val handle: 
     }
 
     fun result(reason: String?): AgentResult {
-        current?.let { tracker.text(it, texts[it].toString(), true, session, handle.requestId) }
+        current?.let {
+            tracker.text(
+                it,
+                texts[it].toString(),
+                true,
+                session,
+                handle.requestId,
+                thought = it.startsWith("thought/"),
+            )
+        }
         if (reason == "cancelled") {
             return AgentResult.Failure(AgentResult.Kind.STOPPED, sessionId = session)
         }

@@ -144,6 +144,33 @@ class CotReporterTest {
     }
 
     @Test
+    fun `streaming text deltas and anonymous statuses coalesce without overflow`() = runBlocking {
+        val api = FakeCotApi()
+        val runtime = CotRuntime(api, CotRunStore(temp))
+        val reporter = CotProgressReporter(this, runtime, route, "request", {}, 20)
+        reporter.offer(AgentRunEvent(AgentRunEvent.Kind.START, threadId = "t", turnId = "r"))
+        repeat(200) { index ->
+            reporter.offer(AgentRunEvent(AgentRunEvent.Kind.TEXT, "stream-1", "a"))
+            reporter.offer(AgentRunEvent(AgentRunEvent.Kind.STATUS, "", "正在生成回复… #$index"))
+        }
+        reporter.offer(AgentRunEvent(AgentRunEvent.Kind.TEXT_END, "stream-1"))
+        reporter.finished(AgentResult.Success("final"))
+        reporter.close()
+        assertEquals("none", runtime.failure.value)
+        assertEquals(listOf("done"), api.reasons)
+        val mergedText =
+            api.events
+                .filter { it.string("event_type") == "TEXT_MESSAGE_CONTENT" }
+                .joinToString("") {
+                    com.google.gson.JsonParser.parseString(it.string("content"))
+                        .asJsonObject
+                        .string("delta")
+                        .orEmpty()
+                }
+        assertEquals("a".repeat(200), mergedText)
+    }
+
+    @Test
     fun `restart never repeats uncertain close or unknown create`() = runBlocking {
         val store = CotRunStore(temp)
         store.save(CotRecord("unknown-create", "creating"))

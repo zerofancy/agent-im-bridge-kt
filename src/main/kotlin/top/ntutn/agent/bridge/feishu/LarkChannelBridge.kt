@@ -369,6 +369,7 @@ fun createAgentChannel(
                 ),
             createModelRouting(config, backend, runner, environment?.directory),
             fixedModel = config.traexModel.takeIf { it.isNotBlank() },
+            commentaryMode = CommentaryMode.parse(config.commentaryMode),
         ) { route, text ->
             val sent = CompletableFuture<Unit>()
             try {

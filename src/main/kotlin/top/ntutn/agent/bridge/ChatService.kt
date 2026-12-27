@@ -37,6 +37,7 @@ class ChatService(
     internal val modelRouting: ModelRoutingService? = null,
     /** 固定模型 ID；档位路由未提供本轮模型时兜底使用，只对 app-server 后端生效。 */
     private val fixedModel: String? = null,
+    internal val commentaryMode: CommentaryMode = CommentaryMode.THROTTLED,
     private val sender: ReplySender,
 ) : AutoCloseable {
     internal val log = LoggerFactory.getLogger("top.ntutn.agent.bridge")

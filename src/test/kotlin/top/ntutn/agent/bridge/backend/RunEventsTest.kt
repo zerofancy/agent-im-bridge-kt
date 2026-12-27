@@ -53,6 +53,7 @@ class RunEventsTest {
                 events.single { it.kind == AgentRunEvent.Kind.TEXT }.text,
             )
             assertEquals(1, events.count { it.kind == AgentRunEvent.Kind.TEXT_END })
+            assertTrue(events.single { it.kind == AgentRunEvent.Kind.TEXT_END }.commentary)
         }
     }
 
@@ -204,5 +205,37 @@ class RunEventsTest {
         assertEquals("bash", start.toolName)
         assertTrue(start.text.contains("git status --short"))
         assertFalse(events.toString().contains("private"))
+    }
+
+    @Test
+    fun `OpenCode pre-tool text is marked as commentary`() {
+        val events = mutableListOf<AgentRunEvent>()
+        val collector = OpenCodeRunEvents("session", "request", events::add)
+        collector.accept(
+            listOf(
+                json(
+                    "info" to
+                        json(
+                            "sessionID" to "session",
+                            "parentID" to "request",
+                            "role" to "assistant",
+                            "finish" to "tool-calls",
+                        ),
+                    "parts" to
+                        JsonArray().apply {
+                            add(
+                                json(
+                                    "id" to "p1",
+                                    "type" to "text",
+                                    "text" to "先检查构建脚本和单测配置。",
+                                )
+                            )
+                        },
+                )
+            )
+        )
+        val end = events.single { it.kind == AgentRunEvent.Kind.TEXT_END }
+        assertTrue(end.commentary)
+        assertEquals("先检查构建脚本和单测配置。", end.text)
     }
 }

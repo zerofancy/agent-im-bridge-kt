@@ -2,6 +2,7 @@ package top.ntutn.agent.bridge.feishu.cot
 
 import com.google.gson.JsonObject
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -16,7 +17,14 @@ internal class CotProgressReporter(
     private val intervalMs: Long = 500,
     private val beforeCreate: suspend () -> Unit = {},
 ) {
-    private val inbox = Channel<AgentRunEvent>(32)
+    private data class InboxState(
+        val items: List<AgentRunEvent> = emptyList(),
+        val closed: Boolean = false,
+        val overflowed: Boolean = false,
+    )
+
+    private val inbox = AtomicReference(InboxState())
+    private val wakeup = Channel<Unit>(Channel.CONFLATED)
     private val terminal = CompletableDeferred<AgentResult>()
     private val overflow = MutableStateFlow(false)
     private val accepting = MutableStateFlow(true)
@@ -47,6 +55,7 @@ internal class CotProgressReporter(
             event.text.chunked(700).forEach { offer(event.copy(text = it)) }
             return
         }
+        val anonymousStatus = event.kind == AgentRunEvent.Kind.STATUS && event.itemId.isEmpty()
         val safe =
             event.copy(
                 itemId = cotKey(event.itemId),
@@ -60,15 +69,78 @@ internal class CotProgressReporter(
                 turnId = bounded(event.turnId, 80),
                 toolName = publicToolName(event.toolName),
             )
-        if (!inbox.trySend(safe).isSuccess) {
+        val updated =
+            inbox.updateAndGet { state ->
+                if (state.closed || state.overflowed) {
+                    return@updateAndGet state
+                }
+                if (anonymousStatus) {
+                    val existing =
+                        state.items.indexOfLast {
+                            it.kind == AgentRunEvent.Kind.STATUS && it.itemId == EMPTY_COT_KEY
+                        }
+                    if (existing >= 0) {
+                        val next = state.items.toMutableList()
+                        next[existing] = safe
+                        return@updateAndGet state.copy(items = next)
+                    }
+                }
+                if (safe.kind == AgentRunEvent.Kind.TEXT && state.items.isNotEmpty()) {
+                    val last = state.items.last()
+                    val budget =
+                        if (safe.thought) {
+                            700
+                        } else {
+                            600
+                        }
+                    if (
+                        last.kind == AgentRunEvent.Kind.TEXT &&
+                            last.itemId == safe.itemId &&
+                            last.thought == safe.thought &&
+                            !last.text.endsWith(TRUNCATED_SUFFIX) &&
+                            !safe.text.endsWith(TRUNCATED_SUFFIX) &&
+                            last.text.length + safe.text.length <= budget
+                    ) {
+                        val next = state.items.toMutableList()
+                        next[next.lastIndex] = last.copy(text = last.text + safe.text)
+                        return@updateAndGet state.copy(items = next)
+                    }
+                }
+                if (state.items.size >= MAX_QUEUED_EVENTS) {
+                    return@updateAndGet state.copy(overflowed = true)
+                }
+                state.copy(items = state.items + safe)
+            }
+        if (updated.overflowed) {
             overflow.value = true
         }
+        wakeup.trySend(Unit)
     }
 
     fun finished(result: AgentResult) {
         if (terminal.complete(result)) {
             accepting.value = false
-            inbox.close()
+            closeInbox()
+        }
+    }
+
+    private fun closeInbox() {
+        inbox.updateAndGet { it.copy(closed = true) }
+        wakeup.trySend(Unit)
+    }
+
+    private fun drainBatch(maxCount: Int): Pair<List<AgentRunEvent>, Boolean> {
+        while (true) {
+            val current = inbox.get()
+            if (current.items.isEmpty()) {
+                return emptyList<AgentRunEvent>() to current.closed
+            }
+            val take = minOf(maxCount, current.items.size)
+            val batch = current.items.subList(0, take).toList()
+            val rest = current.items.subList(take, current.items.size).toList()
+            if (inbox.compareAndSet(current, current.copy(items = rest))) {
+                return batch to (current.closed && rest.isEmpty())
+            }
         }
     }
 
@@ -125,7 +197,8 @@ internal class CotProgressReporter(
                     (System.nanoTime() - startedAt) / 1_000_000,
                 )
                 accepting.value = false
-                inbox.cancel()
+                inbox.updateAndGet { InboxState(emptyList(), closed = true, overflowed = it.overflowed) }
+                wakeup.close()
                 if (ref != null && !completeAttempted) {
                     withContext(NonCancellable) {
                         val remaining =
@@ -144,28 +217,33 @@ internal class CotProgressReporter(
 
     private suspend fun report() {
         var stopped = false
-        while (!terminal.isCompleted || !inbox.isClosedForReceive) {
-            val first = withTimeoutOrNull(500) { inbox.receiveCatching().getOrNull() }
+        while (true) {
             if (overflow.value) {
                 // Drain the accepted prefix, including START and the first visible text.
                 // offer stops accepting further events; overflow must not erase the whole run.
                 runtime.failure.value = "queue_overflow"
             }
-            if (first == null) {
-                if (terminal.isCompleted) {
+            val (events, done) = drainBatch(MAX_DRAIN_BATCH)
+            if (events.isEmpty()) {
+                if (done || terminal.isCompleted) {
+                    break
+                }
+                withTimeoutOrNull(500) { wakeup.receiveCatching().getOrNull() }
+                continue
+            }
+            if (stopped) {
+                if (done) {
                     break
                 }
                 continue
             }
-            if (stopped) {
-                continue
-            }
-            val events = mutableListOf(first)
-            while (events.size < 4) {
-                events += inbox.tryReceive().getOrNull() ?: break
-            }
             delay(intervalMs)
-            val batch = events.flatMap(codec::accept)
+            // After waiting, pull any additional events that arrived during the coalescing window.
+            val combined = events.toMutableList()
+            if (combined.size < MAX_DRAIN_BATCH) {
+                combined += drainBatch(MAX_DRAIN_BATCH - combined.size).first
+            }
+            val batch = combined.flatMap(codec::accept)
             if (batch.isNotEmpty() && !append(batch)) {
                 stopped = true
             }
@@ -275,7 +353,7 @@ internal class CotProgressReporter(
     suspend fun close() {
         closeDeadline.compareAndSet(Long.MAX_VALUE, System.nanoTime() + 5_000_000_000)
         accepting.value = false
-        inbox.close()
+        closeInbox()
         if (
             withTimeoutOrNull(5000) {
                 worker.join()
@@ -284,5 +362,12 @@ internal class CotProgressReporter(
         ) {
             worker.cancelAndJoin()
         }
+    }
+
+    private companion object {
+        const val MAX_QUEUED_EVENTS = 64
+        const val MAX_DRAIN_BATCH = 16
+        const val TRUNCATED_SUFFIX = "…（已截断）"
+        val EMPTY_COT_KEY = cotKey("")
     }
 }
