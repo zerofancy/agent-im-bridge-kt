@@ -3,37 +3,33 @@
 # 参考：https://docs.gradle.org/current/userguide/version_catalogs.html
 
 [versions]
-kotlin = "2.4.0"
-compose = "1.11.1"
-coroutines = "1.10.2"
-lark-oapi = "2.7.3"
-gson = "2.11.0"
-okhttp = "4.12.0"
-# KMP Updater / Ktor requires OkHttp 5 on Android; align its test helpers too.
-android-okhttp = "5.5.1"
-slf4j = "2.0.17"
-logback = "1.5.18"
+kotlin = "2.5.0"
+compose = "1.13.0"
+coroutines = "1.11.0"
+lark-oapi = "2.11.0"
+gson = "2.15.0"
+okhttp = "5.5.1"
+imageio-webp = "3.15.3"
+slf4j = "2.0.20"
+logback = "1.6.10"
 # 与 kotlin-test-junit5 传递的 junit-bom 平台线保持一致
 junit-platform = "1.10.1"
-multiplatform-markdown-renderer = "0.43.0"
-coil = "3.5.0"
-keep-kit = "v0.2.3"
-android-gradle-plugin = "9.3.0"
+multiplatform-markdown-renderer = "0.46.0"
+coil = "3.7.0"
+keep-kit = "v0.2.6"
+android-gradle-plugin = "9.5.3"
 gradle-keyring = "0.2"
-androidx-activity = "1.13.0"
-androidx-lifecycle = "2.11.0"
-androidx-compose = "1.12.1"
+androidx-activity = "1.13.1"
+androidx-lifecycle = "2.11.1"
+androidx-compose = "1.13.1"
 androidx-test-runner = "1.7.0"
 junit4 = "4.13.2"
-kmp-updater = "v0.4.0"
-updater-material3 = "1.9.0"
+kmp-updater = "v0.6.0"
+updater-material3 = "1.13.0"
 
 [libraries]
-android-okhttp = { module = "com.squareup.okhttp3:okhttp", version.ref = "android-okhttp" }
-android-okhttp-mockwebserver = { module = "com.squareup.okhttp3:mockwebserver", version.ref = "android-okhttp" }
-android-okhttp-tls = { module = "com.squareup.okhttp3:okhttp-tls", version.ref = "android-okhttp" }
 updater-material3 = { module = "org.jetbrains.compose.material3:material3", version.ref = "updater-material3" }
-kmp-updater-compose = { module = "com.github.zerofancy.kmp-updater:kmp-updater-compose", version.ref = "kmp-updater" }
+kmp-updater-compose = { module = "com.github.zerofancy.updater-suite:kmp-updater-compose", version.ref = "kmp-updater" }
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
 kotlinx-coroutines-swing = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-swing", version.ref = "coroutines" }
 kotlin-test-junit5 = { module = "org.jetbrains.kotlin:kotlin-test-junit5", version.ref = "kotlin" }
@@ -43,6 +39,7 @@ gson = { module = "com.google.code.gson:gson", version.ref = "gson" }
 okhttp = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp" }
 okhttp-mockwebserver = { module = "com.squareup.okhttp3:mockwebserver", version.ref = "okhttp" }
 okhttp-tls = { module = "com.squareup.okhttp3:okhttp-tls", version.ref = "okhttp" }
+imageio-webp = { module = "com.twelvemonkeys.imageio:imageio-webp", version.ref = "imageio-webp" }
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "androidx-activity" }
 androidx-lifecycle-viewmodel = { module = "androidx.lifecycle:lifecycle-viewmodel", version.ref = "androidx-lifecycle" }
 androidx-compose-material = { module = "androidx.compose.material:material", version.ref = "androidx-compose" }

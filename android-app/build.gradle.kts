@@ -61,12 +61,12 @@ fun signingPassword(name: String): String =
 repositories {
     google()
     mavenCentral()
-    maven("https://jitpack.io") { content { includeGroup("com.github.zerofancy.kmp-updater") } }
+    maven("https://jitpack.io") { content { includeGroup("com.github.zerofancy.updater-suite") } }
 }
 
 android {
     namespace = "top.ntutn.agent.bridge.android"
-    compileSdk = 37
+    compileSdk { version = release(37) { minorApiLevel = 2 } }
 
     defaultConfig {
         applicationId = "top.ntutn.agent.bridge.android"
@@ -165,11 +165,11 @@ dependencies {
     implementation(libs.androidx.compose.preview)
     implementation(libs.coil.compose)
     implementation(libs.gson)
-    implementation(libs.android.okhttp)
+    implementation(libs.okhttp)
 
     testImplementation(libs.junit4)
-    testImplementation(libs.android.okhttp.mockwebserver)
-    testImplementation(libs.android.okhttp.tls)
+    testImplementation(libs.okhttp.mockwebserver)
+    testImplementation(libs.okhttp.tls)
     androidTestImplementation(libs.androidx.compose.test.junit4)
     androidTestImplementation(libs.androidx.test.runner)
     debugImplementation(libs.androidx.compose.tooling)
