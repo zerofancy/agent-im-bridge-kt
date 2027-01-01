@@ -1,7 +1,6 @@
 package top.ntutn.agent.bridge.android
 
 import android.app.Application
-import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,8 +17,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.AndroidViewModel
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 internal enum class ThemeMode(
     val storageValue: String,
@@ -55,22 +56,16 @@ internal class ThemeModeController(val mode: ThemeMode, val select: (ThemeMode) 
 internal val LocalThemeMode = staticCompositionLocalOf { ThemeModeController(ThemeMode.SYSTEM) {} }
 
 internal class ThemeSettingsViewModel(application: Application) : AndroidViewModel(application) {
-    private val preferences =
-        application.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
-    private val mutableMode =
-        MutableStateFlow(ThemeMode.fromStorageValue(preferences.getString(KEY_THEME_MODE, null)))
-    val mode = mutableMode.asStateFlow()
+    private val preferences = AppPreferencesStore(application.appPreferencesDataStore)
+    val mode =
+        preferences.themeMode.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = ThemeMode.SYSTEM,
+        )
 
     fun select(mode: ThemeMode) {
-        if (mutableMode.value != mode) {
-            preferences.edit().putString(KEY_THEME_MODE, mode.storageValue).apply()
-            mutableMode.value = mode
-        }
-    }
-
-    internal companion object {
-        const val PREFERENCES_NAME = "appearance"
-        const val KEY_THEME_MODE = "theme_mode"
+        viewModelScope.launch { preferences.setThemeMode(mode) }
     }
 }
 

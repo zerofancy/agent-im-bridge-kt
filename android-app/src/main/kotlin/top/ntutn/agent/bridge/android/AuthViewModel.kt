@@ -1,7 +1,6 @@
 package top.ntutn.agent.bridge.android
 
 import android.app.Application
-import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import coil3.ImageLoader
@@ -11,6 +10,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -23,7 +23,7 @@ internal data class AuthUiState(
 )
 
 internal class AuthViewModel(application: Application) : AndroidViewModel(application) {
-    private val preferences = application.getSharedPreferences("connection", Context.MODE_PRIVATE)
+    private val preferences = AppPreferencesStore(application.appPreferencesDataStore)
     private val sessions = DeviceSessionManager(EncryptedDeviceSessionStore(application))
     private val transport = SessionChatTransport(sessions)
     private val images =
@@ -32,13 +32,7 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
             transport,
             onUnauthorized = { viewModelScope.launch { refreshSession() } },
         )
-    private val mutableState =
-        MutableStateFlow(
-            AuthUiState(
-                preferences.getString("address", DEFAULT_ADDRESS) ?: DEFAULT_ADDRESS,
-                busy = true,
-            )
-        )
+    private val mutableState = MutableStateFlow(AuthUiState(DEFAULT_ADDRESS, busy = true))
     private val mutableImageSession = MutableStateFlow<ChatImageSession?>(null)
     val state = mutableState.asStateFlow()
     val imageSession = mutableImageSession.asStateFlow()
@@ -83,6 +77,14 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
     private fun restore() {
         mutableState.update { it.copy(busy = true, message = "正在恢复登录…") }
         viewModelScope.launch {
+            val savedAddress = preferences.serverAddress.first()
+            mutableState.update {
+                if (it.session == null) {
+                    it.copy(address = savedAddress)
+                } else {
+                    it
+                }
+            }
             try {
                 sessions.restore()
                 sessions.session.value?.let { bind(it) }
@@ -129,10 +131,10 @@ internal class AuthViewModel(application: Application) : AndroidViewModel(applic
             return false
         }
         val canonicalAddress = checkNotNull(origin).toString().removeSuffix("/")
-        preferences.edit().putString("address", canonicalAddress).apply()
         mutableState.value = AuthUiState(canonicalAddress, busy = true)
         viewModelScope.launch {
             try {
+                preferences.setServerAddress(canonicalAddress)
                 sessions.login(origin, username, password, totp)
                 bind(checkNotNull(sessions.session.value))
                 mutableState.update { it.copy(busy = false, message = null) }

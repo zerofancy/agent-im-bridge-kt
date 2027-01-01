@@ -1,7 +1,6 @@
 package top.ntutn.agent.bridge.android
 
 import android.app.Application
-import android.content.Context
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
@@ -12,6 +11,7 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.datastore.preferences.core.edit
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlin.time.Instant
 import kotlinx.coroutines.CoroutineScope
@@ -19,7 +19,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okhttp3.HttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -77,38 +80,37 @@ class ThemeModeUiTest {
     }
 
     @Test
-    fun themeSettingsViewModelPersistsSelection() {
+    fun themeSettingsViewModelPersistsSelection() = runBlocking {
         val application =
             InstrumentationRegistry.getInstrumentation().targetContext.applicationContext
                 as Application
-        val preferences =
-            application.getSharedPreferences(
-                ThemeSettingsViewModel.PREFERENCES_NAME,
-                Context.MODE_PRIVATE,
-            )
-        val previous = preferences.getString(ThemeSettingsViewModel.KEY_THEME_MODE, null)
+        val dataStore = application.appPreferencesDataStore
+        val previous = dataStore.data.first()[AppPreferencesStore.KEY_THEME_MODE]
         try {
-            preferences.edit().remove(ThemeSettingsViewModel.KEY_THEME_MODE).commit()
+            dataStore.edit { it.remove(AppPreferencesStore.KEY_THEME_MODE) }
             val first = ThemeSettingsViewModel(application)
-            assertEquals(ThemeMode.SYSTEM, first.mode.value)
+            assertEquals(ThemeMode.SYSTEM, withTimeout(5_000) { first.mode.first { it == ThemeMode.SYSTEM } })
 
             first.select(ThemeMode.DARK)
-            assertEquals(ThemeMode.DARK, first.mode.value)
+            assertEquals(ThemeMode.DARK, withTimeout(5_000) { first.mode.first { it == ThemeMode.DARK } })
 
             val restored = ThemeSettingsViewModel(application)
-            assertEquals(ThemeMode.DARK, restored.mode.value)
+            assertEquals(ThemeMode.DARK, withTimeout(5_000) { restored.mode.first { it == ThemeMode.DARK } })
 
             restored.select(ThemeMode.LIGHT)
             val restoredLight = ThemeSettingsViewModel(application)
-            assertEquals(ThemeMode.LIGHT, restoredLight.mode.value)
+            assertEquals(
+                ThemeMode.LIGHT,
+                withTimeout(5_000) { restoredLight.mode.first { it == ThemeMode.LIGHT } },
+            )
         } finally {
-            val editor = preferences.edit()
-            if (previous == null) {
-                editor.remove(ThemeSettingsViewModel.KEY_THEME_MODE)
-            } else {
-                editor.putString(ThemeSettingsViewModel.KEY_THEME_MODE, previous)
+            dataStore.edit { preferences ->
+                if (previous == null) {
+                    preferences.remove(AppPreferencesStore.KEY_THEME_MODE)
+                } else {
+                    preferences[AppPreferencesStore.KEY_THEME_MODE] = previous
+                }
             }
-            editor.commit()
         }
     }
 
