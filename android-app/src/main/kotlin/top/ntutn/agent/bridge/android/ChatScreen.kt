@@ -16,14 +16,17 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.AlertDialog
-import androidx.compose.material.Button
-import androidx.compose.material.Card
-import androidx.compose.material.LinearProgressIndicator
-import androidx.compose.material.MaterialTheme
-import androidx.compose.material.Surface
-import androidx.compose.material.Text
-import androidx.compose.material.TextButton
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -169,8 +172,12 @@ private fun ConversationList(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
-            Text("会话", style = MaterialTheme.typography.h6)
-            Text(state.environment, style = MaterialTheme.typography.caption)
+            Text("会话", style = MaterialTheme.typography.titleLarge)
+            Text(
+                state.environment,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         TextButton(
             onClick = actions.refresh,
@@ -199,21 +206,26 @@ private fun ConversationList(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (state.conversations.isEmpty() && !state.loading) {
-            item { Text("暂无会话，可以新建一个。", modifier = Modifier.padding(12.dp)) }
+            item {
+                Text(
+                    "暂无会话，可以新建一个。",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(12.dp),
+                )
+            }
         }
         items(state.conversations.asReversed(), key = { it.id }) { summary ->
-            Card(
+            ElevatedCard(
                 Modifier.fillMaxWidth().testTag("bridge_chat_row_${summary.id}").clickable(
                     role = Role.Button
                 ) {
                     actions.select(summary.id)
-                },
-                elevation = 1.dp,
+                }
             ) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         summary.title.ifBlank { "新会话" },
-                        style = MaterialTheme.typography.subtitle1,
+                        style = MaterialTheme.typography.titleMedium,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -246,7 +258,10 @@ internal fun ChatFeedback(state: ChatUiState, actions: ChatActions) {
         state.selectedId != null &&
             (state.oversized || state.reconnecting || (state.selected == null && message != null))
     if (message != null || state.retryAvailable) {
-        Surface(color = MaterialTheme.colors.primary.copy(alpha = 0.08f)) {
+        Surface(
+            color = MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        ) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
                 message?.let {
                     Text(
@@ -255,7 +270,7 @@ internal fun ChatFeedback(state: ChatUiState, actions: ChatActions) {
                             Modifier.testTag("bridge_chat_notice").semantics {
                                 liveRegion = LiveRegionMode.Polite
                             },
-                        style = MaterialTheme.typography.body2,
+                        style = MaterialTheme.typography.bodyMedium,
                     )
                 }
                 if (state.retryAvailable) {
@@ -289,7 +304,7 @@ internal fun ChatFeedback(state: ChatUiState, actions: ChatActions) {
 @Composable
 internal fun AccountButton(onAccount: () -> Unit) {
     TextButton(onClick = onAccount, modifier = Modifier.testTag("bridge_chat_account")) {
-        Text("登录状态")
+        Text("设置")
     }
 }
 
@@ -304,7 +319,11 @@ internal fun ExecutionLabel(execution: ChatExecution?) {
             } else {
                 label
             }
-        Text(text, style = MaterialTheme.typography.caption)
+        Text(
+            text,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
@@ -328,10 +347,19 @@ private fun SessionDialog(
                 onDismiss()
             }
         },
-        title = { Text("登录状态") },
+        title = { Text("设置") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("已登录")
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                ThemeModeSelector()
+                HorizontalDivider()
+                Text(
+                    "登录状态 · 已登录",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 AppUpdateButton()
                 Text(auth.address)
                 Text("环境 ${session.environment}")
@@ -394,7 +422,7 @@ internal fun ChatPreview(selected: Boolean) {
         } else {
             state
         }
-    MaterialTheme {
+    BridgeTheme {
         ChatScreen(
             auth =
                 AuthUiState(

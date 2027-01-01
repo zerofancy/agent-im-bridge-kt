@@ -15,12 +15,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.Button
-import androidx.compose.material.Divider
-import androidx.compose.material.MaterialTheme
-import androidx.compose.material.OutlinedTextField
-import androidx.compose.material.Text
-import androidx.compose.material.TextButton
+import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -164,7 +164,7 @@ internal fun ColumnScope.ChatDetail(
                 title
             },
             modifier = Modifier.weight(1f),
-            style = MaterialTheme.typography.subtitle1,
+            style = MaterialTheme.typography.titleMedium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -204,7 +204,8 @@ internal fun ColumnScope.ChatDetail(
                     if (current.workspace.isNotBlank()) {
                         Text(
                             current.workspace,
-                            style = MaterialTheme.typography.caption,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.testTag("bridge_chat_workspace"),
@@ -269,7 +270,13 @@ internal fun ColumnScope.ChatDetail(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 if (requests.isEmpty() && !state.loading) {
-                    item { Text("暂无消息。", modifier = Modifier.padding(8.dp)) }
+                    item {
+                        Text(
+                            "暂无消息。",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(8.dp),
+                        )
+                    }
                 }
                 items(requests, key = { it.id }) { ChatMessage(it) }
                 item { Spacer(Modifier.height(1.dp)) }
@@ -283,7 +290,7 @@ internal fun ColumnScope.ChatDetail(
                 }
             }
         }
-        Divider()
+        HorizontalDivider()
         Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
             MessageField(
                 value,
@@ -329,8 +336,8 @@ private fun ComposerActions(
             Text(
                 "最多 32,000 字符",
                 modifier = Modifier.weight(1f),
-                color = MaterialTheme.colors.error,
-                style = MaterialTheme.typography.caption,
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
             )
         } else {
             Spacer(Modifier.weight(1f))

@@ -1,6 +1,5 @@
 package top.ntutn.agent.bridge.android
 
-import androidx.compose.material.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertTextEquals
@@ -28,7 +27,7 @@ class ChatMessageTest {
                     notes = listOf("命令已处理"),
                 )
             )
-        compose.setContent { MaterialTheme { ChatMessage(request.value) } }
+        compose.setContent { BridgeTheme { ChatMessage(request.value) } }
         compose.onNodeWithTag("bridge_chat_prompt_request").assertTextEquals("第一行\n    第二行")
         compose.onNodeWithTag("bridge_chat_reply_request").assertTextEquals("正在回复")
         compose.onNodeWithText("读取工作区").assertDoesNotExist()

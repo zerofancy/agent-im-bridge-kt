@@ -1,7 +1,6 @@
 package top.ntutn.agent.bridge.android
 
 import android.graphics.Bitmap
-import androidx.compose.material.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -78,7 +77,7 @@ class ChatImageUiTest {
                     LocalBridgeImageLoader provides bridgeLoader.imageLoader,
                     LocalChatImageSession provides session,
                 ) {
-                    MaterialTheme { ChatMessage(request) }
+                    BridgeTheme { ChatMessage(request) }
                 }
             }
 

@@ -17,15 +17,15 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.Button
-import androidx.compose.material.Card
-import androidx.compose.material.Divider
-import androidx.compose.material.LinearProgressIndicator
-import androidx.compose.material.MaterialTheme
-import androidx.compose.material.OutlinedTextField
-import androidx.compose.material.Surface
-import androidx.compose.material.Text
-import androidx.compose.material.TextButton
+import androidx.compose.material3.Button
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -85,7 +85,7 @@ internal fun ColumnScope.DirectoryPicker(
         Text(
             "选择服务端目录",
             modifier = Modifier.weight(1f),
-            style = MaterialTheme.typography.subtitle1,
+            style = MaterialTheme.typography.titleMedium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -144,12 +144,15 @@ internal fun ColumnScope.DirectoryPicker(
     }
 
     if (state.error != null) {
-        Surface(color = MaterialTheme.colors.error.copy(alpha = 0.08f)) {
+        Surface(
+            color = MaterialTheme.colorScheme.errorContainer,
+            contentColor = MaterialTheme.colorScheme.onErrorContainer,
+        ) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
                 Text(
                     state.error,
-                    color = MaterialTheme.colors.error,
-                    style = MaterialTheme.typography.body2,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.testTag("bridge_dir_error"),
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -177,8 +180,8 @@ internal fun ColumnScope.DirectoryPicker(
     if (state.truncated) {
         Text(
             "当前目录子项较多，仅展示前部分目录；可直接输入完整路径前往。",
-            style = MaterialTheme.typography.caption,
-            color = MaterialTheme.colors.onSurface.copy(alpha = 0.7f),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
         )
     }
@@ -193,8 +196,8 @@ internal fun ColumnScope.DirectoryPicker(
             item {
                 Text(
                     "此目录下没有子目录。",
-                    style = MaterialTheme.typography.body2,
-                    color = MaterialTheme.colors.onSurface.copy(alpha = 0.7f),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(8.dp),
                 )
             }
@@ -202,8 +205,8 @@ internal fun ColumnScope.DirectoryPicker(
             item {
                 Text(
                     "没有匹配的子目录，可点击「前往」直接跳转。",
-                    style = MaterialTheme.typography.body2,
-                    color = MaterialTheme.colors.onSurface.copy(alpha = 0.7f),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(8.dp),
                 )
             }
@@ -216,7 +219,7 @@ internal fun ColumnScope.DirectoryPicker(
         }
     }
 
-    Divider()
+    HorizontalDivider()
     val targetPath = state.currentPath
     val sameAsInitial = targetPath.isNotBlank() && targetPath == state.initialPath
     Column(
@@ -225,7 +228,7 @@ internal fun ColumnScope.DirectoryPicker(
     ) {
         Text(
             targetPath.ifBlank { state.initialPath.ifBlank { "尚未加载目录" } },
-            style = MaterialTheme.typography.caption,
+            style = MaterialTheme.typography.bodySmall,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.testTag("bridge_dir_current_path"),
@@ -237,8 +240,8 @@ internal fun ColumnScope.DirectoryPicker(
                 } else {
                     "切换到不同目录后，下次请求将开始新会话。"
                 },
-                style = MaterialTheme.typography.caption,
-                color = MaterialTheme.colors.onSurface.copy(alpha = 0.7f),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         Button(
@@ -282,8 +285,8 @@ private fun BreadcrumbRow(
             if (index > 0) {
                 Text(
                     "/",
-                    style = MaterialTheme.typography.caption,
-                    color = MaterialTheme.colors.onSurface.copy(alpha = 0.5f),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 2.dp),
                 )
             }
@@ -387,13 +390,12 @@ private fun DirectoryEntryRow(entry: DirectoryEntry, enabled: Boolean, onClick: 
         } else {
             0.45f
         }
-    Card(
+    ElevatedCard(
         modifier =
             Modifier.fillMaxWidth()
                 .heightIn(min = 48.dp)
                 .testTag("bridge_dir_entry_${entry.name}")
-                .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
-        elevation = 1.dp,
+                .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
     ) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
@@ -403,8 +405,8 @@ private fun DirectoryEntryRow(entry: DirectoryEntry, enabled: Boolean, onClick: 
             Column(Modifier.weight(1f)) {
                 Text(
                     entry.name,
-                    style = MaterialTheme.typography.body1,
-                    color = MaterialTheme.colors.onSurface.copy(alpha = contentAlpha),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = contentAlpha),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -420,16 +422,16 @@ private fun DirectoryEntryRow(entry: DirectoryEntry, enabled: Boolean, onClick: 
                         }
                     Text(
                         caption,
-                        style = MaterialTheme.typography.caption,
-                        color = MaterialTheme.colors.onSurface.copy(alpha = 0.55f),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
             if (entry.readable) {
                 Text(
                     "›",
-                    style = MaterialTheme.typography.h6,
-                    color = MaterialTheme.colors.onSurface.copy(alpha = 0.5f),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
@@ -439,7 +441,7 @@ private fun DirectoryEntryRow(entry: DirectoryEntry, enabled: Boolean, onClick: 
 @Preview(name = "目录选择", widthDp = 360, heightDp = 720, showBackground = true)
 @Composable
 private fun DirectoryPickerPreview() {
-    MaterialTheme {
+    BridgeTheme {
         Surface {
             Column {
                 DirectoryPicker(

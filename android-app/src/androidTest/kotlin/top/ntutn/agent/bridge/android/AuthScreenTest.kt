@@ -1,6 +1,5 @@
 package top.ntutn.agent.bridge.android
 
-import androidx.compose.material.MaterialTheme
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -21,7 +20,7 @@ class AuthScreenTest {
     @Test
     fun serverDropdownOffersBothEnvironments() {
         compose.setContent {
-            MaterialTheme {
+            BridgeTheme {
                 AuthScreen(
                     AuthUiState(DEFAULT_ADDRESS),
                     onSignIn = { _, _, _, _ -> false },
@@ -42,7 +41,7 @@ class AuthScreenTest {
         var retries = 0
         var clears = 0
         compose.setContent {
-            MaterialTheme {
+            BridgeTheme {
                 AuthScreen(
                     AuthUiState(DEFAULT_ADDRESS, restoreFailed = true),
                     onSignIn = { _, _, _, _ -> error("Must explicitly recover or clear") },
@@ -64,7 +63,7 @@ class AuthScreenTest {
     fun loginFormPreservesLeadingZeroAndClearsCredentialsAfterSubmit() {
         var input: List<String>? = null
         compose.setContent {
-            MaterialTheme {
+            BridgeTheme {
                 AuthScreen(
                     state = AuthUiState(DEFAULT_ADDRESS),
                     onSignIn = { address, username, password, totp ->
@@ -92,7 +91,7 @@ class AuthScreenTest {
         var refreshed = false
         var signedOut = false
         compose.setContent {
-            MaterialTheme {
+            BridgeTheme {
                 AuthScreen(
                     state =
                         AuthUiState(

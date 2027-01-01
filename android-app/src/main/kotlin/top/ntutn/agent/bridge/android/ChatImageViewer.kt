@@ -13,10 +13,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.CircularProgressIndicator
-import androidx.compose.material.MaterialTheme
-import androidx.compose.material.Text
-import androidx.compose.material.TextButton
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -106,7 +106,7 @@ internal fun ChatImageViewerDialog(
                 Text(
                     title.ifEmpty { "图片预览" },
                     color = Color.White,
-                    style = MaterialTheme.typography.subtitle2,
+                    style = MaterialTheme.typography.titleSmall,
                 )
                 Spacer(Modifier.weight(1f))
                 TextButton(
@@ -296,7 +296,7 @@ internal fun ChatImageViewerDialog(
                             Text(
                                 "原图加载中…",
                                 color = Color.White,
-                                style = MaterialTheme.typography.caption,
+                                style = MaterialTheme.typography.bodySmall,
                             )
                         }
                     }
@@ -304,7 +304,7 @@ internal fun ChatImageViewerDialog(
                         Text(
                             "已是原图",
                             color = Color.LightGray,
-                            style = MaterialTheme.typography.caption,
+                            style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.testTag("bridge_image_viewer_original_loaded"),
                         )
                     }
@@ -317,7 +317,7 @@ internal fun ChatImageViewerDialog(
                             },
                             modifier = Modifier.testTag("bridge_image_viewer_original_retry"),
                         ) {
-                            Text("原图加载失败，重试", color = Color(0xFFFFB4AB))
+                            Text("原图加载失败，重试", color = BridgeDarkColorScheme.error)
                         }
                     }
                 }

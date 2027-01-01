@@ -6,10 +6,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.MaterialTheme
-import androidx.compose.material.Surface
-import androidx.compose.material.Text
-import androidx.compose.material.TextButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,14 +26,19 @@ internal fun ChatMessage(request: ChatRequest) {
     var processOpen by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Surface(
-            color = MaterialTheme.colors.primary.copy(alpha = 0.10f),
+            color = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
             shape = MaterialTheme.shapes.medium,
         ) {
             Column(
                 Modifier.fillMaxWidth().padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Text("你", style = MaterialTheme.typography.caption)
+                Text(
+                    "你",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
+                )
                 MessageText(request.prompt, Modifier.testTag("bridge_chat_prompt_${request.id}"))
             }
         }
@@ -45,8 +50,16 @@ internal fun ChatMessage(request: ChatRequest) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text("Agent", style = MaterialTheme.typography.subtitle2)
-                Text(request.state, style = MaterialTheme.typography.caption)
+                Text(
+                    "Agent",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Text(
+                    request.state,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
             if (request.process.isNotBlank()) {
                 TextButton(onClick = { processOpen = !processOpen }) {
@@ -72,7 +85,11 @@ internal fun ChatMessage(request: ChatRequest) {
                 MessageText(request.answer, Modifier.testTag("bridge_chat_reply_${request.id}"))
             }
             if (request.notes.isNotEmpty()) {
-                Text("命令回执", style = MaterialTheme.typography.caption)
+                Text(
+                    "命令回执",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 request.notes.forEach { MessageText(it) }
             }
         }
@@ -81,7 +98,7 @@ internal fun ChatMessage(request: ChatRequest) {
 
 @Composable
 private fun MessageText(text: String, modifier: Modifier = Modifier) {
-    SelectionContainer { Text(text, modifier = modifier, style = MaterialTheme.typography.body2) }
+    SelectionContainer { Text(text, modifier = modifier, style = MaterialTheme.typography.bodyMedium) }
 }
 
 internal fun chatPreviewRequest() =
@@ -97,5 +114,5 @@ internal fun chatPreviewRequest() =
 @Preview(name = "聊天消息", widthDp = 360, showBackground = true)
 @Composable
 private fun ChatMessagePreview() {
-    MaterialTheme { Surface(Modifier.padding(12.dp)) { ChatMessage(chatPreviewRequest()) } }
+    BridgeTheme { Surface(Modifier.padding(12.dp)) { ChatMessage(chatPreviewRequest()) } }
 }

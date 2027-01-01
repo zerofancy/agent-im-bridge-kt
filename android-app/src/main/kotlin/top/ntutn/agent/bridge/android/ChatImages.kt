@@ -15,11 +15,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.CircularProgressIndicator
-import androidx.compose.material.MaterialTheme
-import androidx.compose.material.Surface
-import androidx.compose.material.Text
-import androidx.compose.material.TextButton
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -49,7 +49,11 @@ internal fun ChatImageAttachments(images: List<ChatImage>, legacyCount: Int) {
 
     if (images.isNotEmpty()) {
         if (imageLoader == null || session == null) {
-            Text("图片附件 ${images.size} 张", style = MaterialTheme.typography.caption)
+            Text(
+                "图片附件 ${images.size} 张",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         } else if (images.size == 1) {
             ChatImageThumbnail(
                 image = images[0],
@@ -93,7 +97,8 @@ internal fun ChatImageAttachments(images: List<ChatImage>, legacyCount: Int) {
     if (legacyCount > 0) {
         Text(
             "图片附件 $legacyCount 张，请升级服务端或在桌面端查看。",
-            style = MaterialTheme.typography.caption,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 
@@ -144,7 +149,7 @@ private fun ChatImageThumbnail(
     Surface(
         modifier = boxModifier.clip(shape).testTag("bridge_chat_image_${image.id}"),
         shape = shape,
-        color = MaterialTheme.colors.onSurface.copy(alpha = 0.06f),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
         key(image.id, retryCount) {
             val request =
@@ -176,7 +181,11 @@ private fun ChatImageThumbnail(
                                 modifier = Modifier.size(24.dp),
                                 strokeWidth = 2.dp,
                             )
-                            Text("图片加载中…", style = MaterialTheme.typography.caption)
+                            Text(
+                                "图片加载中…",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
                 },
@@ -190,7 +199,7 @@ private fun ChatImageThumbnail(
                         }
                     Box(
                         Modifier.fillMaxSize()
-                            .background(MaterialTheme.colors.error.copy(alpha = 0.06f))
+                            .background(MaterialTheme.colorScheme.errorContainer)
                             .padding(8.dp),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -198,7 +207,11 @@ private fun ChatImageThumbnail(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            Text(message, style = MaterialTheme.typography.caption)
+                            Text(
+                                message,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                            )
                             TextButton(
                                 onClick = { retryCount++ },
                                 modifier = Modifier.testTag("bridge_chat_image_retry_${image.id}"),

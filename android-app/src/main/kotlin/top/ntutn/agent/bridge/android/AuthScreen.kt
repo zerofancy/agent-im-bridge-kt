@@ -13,17 +13,19 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.Button
-import androidx.compose.material.DropdownMenuItem
-import androidx.compose.material.ExperimentalMaterialApi
-import androidx.compose.material.ExposedDropdownMenuBox
-import androidx.compose.material.ExposedDropdownMenuDefaults
-import androidx.compose.material.LinearProgressIndicator
-import androidx.compose.material.MaterialTheme
-import androidx.compose.material.OutlinedButton
-import androidx.compose.material.OutlinedTextField
-import androidx.compose.material.Surface
-import androidx.compose.material.Text
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenu
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -65,8 +67,9 @@ internal fun AuthScreen(
                         .padding(24.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                Text("Agent Bridge", style = MaterialTheme.typography.h4)
+                Text("Agent Bridge", style = MaterialTheme.typography.headlineMedium)
                 AppUpdateButton()
+                ThemeModeSelector()
                 if (state.restoreFailed) {
                     OutlinedButton(onClick = onRefresh, enabled = !state.busy) { Text("重试恢复登录") }
                     OutlinedButton(onClick = onSignOut, enabled = !state.busy) { Text("清除本机登录") }
@@ -79,14 +82,18 @@ internal fun AuthScreen(
                     LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
                 state.message?.let {
-                    Text(it, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                    Text(
+                        it,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    )
                 }
             }
         }
     }
 }
 
-@OptIn(ExperimentalMaterialApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SignInForm(state: AuthUiState, onSignIn: (String, String, String, String) -> Boolean) {
     var address by remember(state.address) { mutableStateOf(state.address) }
@@ -94,13 +101,17 @@ private fun SignInForm(state: AuthUiState, onSignIn: (String, String, String, St
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var totp by remember { mutableStateOf("") }
-    Text("连接 Bridge 服务", style = MaterialTheme.typography.h6)
-    Text("登录后将在本机安全保存设备凭据，重启应用无需重复登录。")
+    Text("连接 Bridge 服务", style = MaterialTheme.typography.titleLarge)
+    Text(
+        "登录后将在本机安全保存设备凭据，重启应用无需重复登录。",
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
     ExposedDropdownMenuBox(
         expanded = expanded && !state.busy,
-        onExpandedChange = {
+        onExpandedChange = { next ->
             if (!state.busy) {
-                expanded = !expanded
+                expanded = next
             }
         },
     ) {
@@ -112,7 +123,13 @@ private fun SignInForm(state: AuthUiState, onSignIn: (String, String, String, St
             enabled = !state.busy,
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-            modifier = Modifier.fillMaxWidth().testTag("bridge_server_address"),
+            modifier =
+                Modifier.menuAnchor(
+                        ExposedDropdownMenuAnchorType.PrimaryEditable,
+                        enabled = !state.busy,
+                    )
+                    .fillMaxWidth()
+                    .testTag("bridge_server_address"),
         )
         ExposedDropdownMenu(
             expanded = expanded && !state.busy,
@@ -120,13 +137,13 @@ private fun SignInForm(state: AuthUiState, onSignIn: (String, String, String, St
         ) {
             for (option in listOf(DEFAULT_ADDRESS, "https://zp-agent-dev.ntutn.top/")) {
                 DropdownMenuItem(
+                    text = { Text(option) },
                     onClick = {
                         address = option
                         expanded = false
-                    }
-                ) {
-                    Text(option)
-                }
+                    },
+                    contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding,
+                )
             }
         }
     }
@@ -188,10 +205,10 @@ private fun SessionDetails(
         remember(session.expiresAt) {
             DateFormat.getDateTimeInstance().format(Date(session.expiresAt.toEpochMilliseconds()))
         }
-    Text("已登录", style = MaterialTheme.typography.h6)
+    Text("已登录", style = MaterialTheme.typography.titleLarge)
     Text(address)
     Text("环境 ${session.environment}")
-    Text("访问凭据到期 $expires（自动续期）")
+    Text("访问凭据到期 $expires（自动续期）", color = MaterialTheme.colorScheme.onSurfaceVariant)
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         OutlinedButton(
             onClick = onRefresh,
@@ -209,7 +226,7 @@ private fun SessionDetails(
 @Preview(name = "登录", widthDp = 360, heightDp = 720, showBackground = true)
 @Composable
 private fun SignInPreview() {
-    MaterialTheme {
+    BridgeTheme {
         AuthScreen(
             AuthUiState(DEFAULT_ADDRESS),
             onSignIn = { _, _, _, _ -> false },

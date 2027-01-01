@@ -1,6 +1,5 @@
 package top.ntutn.agent.bridge.android
 
-import androidx.compose.material.MaterialTheme
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.test.assertIsEnabled
@@ -36,7 +35,7 @@ class DirectoryPickerUiTest {
         try {
             compose.setContent {
                 val state by controller.state.collectAsState()
-                MaterialTheme { ChatScreen(auth, state, controller, {}, {}) }
+                BridgeTheme { ChatScreen(auth, state, controller, {}, {}) }
             }
             compose.runOnIdle {
                 controller.openSession(

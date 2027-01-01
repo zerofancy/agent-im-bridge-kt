@@ -2,8 +2,9 @@ package top.ntutn.agent.bridge.android
 
 import android.app.Activity
 import android.app.Application
-import androidx.compose.material.Text
-import androidx.compose.material.TextButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -83,7 +84,11 @@ internal val LocalAppUpdates = staticCompositionLocalOf<UpdateController?> { nul
 internal fun AppUpdateButton() {
     val controller = LocalAppUpdates.current
     if (controller == null) {
-        Text("版本 ${BuildConfig.VERSION_NAME} · 此设备不支持应用内更新")
+        Text(
+            "版本 ${BuildConfig.VERSION_NAME} · 此设备不支持应用内更新",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     } else {
         val state by controller.state.collectAsState()
         TextButton(
@@ -99,8 +104,6 @@ internal fun AppUpdateButton() {
 @Composable
 internal fun AppUpdateHost(controller: UpdateController?, activity: Activity, foreground: Boolean) {
     if (controller != null) {
-        androidx.compose.material3.MaterialTheme {
-            AndroidUpdateHost(controller = controller, activity = activity, foreground = foreground)
-        }
+        AndroidUpdateHost(controller = controller, activity = activity, foreground = foreground)
     }
 }
